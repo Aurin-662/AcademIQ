@@ -1,0 +1,4 @@
+**/__pycache__
+**/*.class
+java/lib
+tests/.pytest_cache
