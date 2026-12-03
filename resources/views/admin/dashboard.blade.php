@@ -1,4 +1,7 @@
 <x-layouts.app title="Admin overview">
+    @if(auth()->user()->hasRole('issuer'))
+        <p class="mb-4"><a class="btn-ghost" href="{{ route('identity-demo.index') }}">Open the identity match demo</a></p>
+    @endif
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         @foreach($stats as $label => $n)
             <div class="card"><p class="text-sm text-muted">{{ $label }}</p><p class="mt-1 font-display text-3xl font-bold">{{ $n }}</p></div>

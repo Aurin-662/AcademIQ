@@ -7,7 +7,6 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Auth\Access\AuthorizationException;
 
-/** Process 1.2: validate issuer authorization. Every outcome is audited. */
 class IssuerAuthorizer
 {
     public function authorize(User $actor, string $action): AuthorizedIssuer

@@ -5,6 +5,22 @@
         <div class="card"><p class="text-sm text-muted">Proofs to generate</p><p class="mt-1 font-display text-3xl font-bold">{{ $proofs->count() }}</p></div>
     </div>
 
+    @if($record && ! $record->wallet_public_key)
+        <div class="card mb-3 flex flex-wrap items-center justify-between gap-3 text-sm"><span>Set up your wallet. KUET cannot issue you a credential until you do.</span><a class="btn-primary !py-1.5" href="{{ route('student.wallet.index') }}">Set up wallet</a></div>
+    @endif
+    @if($record && $waiting)
+        <div class="card mb-3 text-sm" x-data="wallet({{ \Illuminate\Support\Js::from(\App\Services\Accounts\WalletSession::config($record)) }})">
+            <div class="flex flex-wrap items-center justify-between gap-3" x-show="!(state === 'unlocked' && msg)">
+                <span>{{ $waiting }} credential {{ \Illuminate\Support\Str::plural('delivery', $waiting) }} waiting for your wallet.</span>
+                <a class="btn-primary !py-1.5" href="{{ route('student.wallet.index') }}">Open wallet</a>
+            </div>
+            <p x-show="state === 'unlocked' && msg" x-cloak class="text-ok" role="status"><span x-text="msg"></span> <a class="underline" href="{{ route('student.wallet.index') }}">View in wallet</a></p>
+            <p x-show="err" x-cloak class="mt-2 text-bad" role="alert" x-text="err"></p>
+        </div>
+    @endif
+    @if($reissue)
+        <p class="card mb-3 text-sm text-warn">Waiting for KUET to re-issue {{ $reissue }} {{ \Illuminate\Support\Str::plural('credential', $reissue) }} into your new wallet.</p>
+    @endif
     @foreach($proofs as $r)
         <div class="card mb-3 flex items-center justify-between gap-3 text-sm"><span>Request <span class="font-mono">{{ $r->request_id }}</span> from {{ $r->company_name }} needs your proof.</span><a class="btn-primary !py-1.5" href="{{ route('student.proof.show', $r->request_id) }}">Generate proof</a></div>
     @endforeach

@@ -7,7 +7,7 @@
             @forelse($credentials as $c)
                 <tr><td class="px-4 py-2 font-mono"><a class="underline" href="{{ route('admin.credentials.show', $c->credential_id) }}">{{ $c->credential_id }}</a></td>
                     <td class="px-4 py-2">{{ $c->student_reference }}</td><td class="px-4 py-2">{{ $c->issue_date }}</td><td class="px-4 py-2">{{ $c->current_version }}</td>
-                    <td class="px-4 py-2"><x-status :value="$c->credential_status" /></td></tr>
+                    <td class="px-4 py-2"><x-status :value="$c->credential_status" />@if($c->needsReissue()) <span class="badge bg-warn/15 text-warn">Re-issue requested</span>@endif</td></tr>
             @empty
                 <tr><td colspan="5" class="px-4 py-6 text-muted">No credentials issued yet.</td></tr>
             @endforelse

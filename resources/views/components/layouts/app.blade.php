@@ -2,10 +2,11 @@
 @php
     $u = auth()->user();
     $nav = match (true) {
-        $u->hasRole('admin') => ['Registry' => ['admin.dashboard' => 'Overview', 'admin.credentials' => 'Credentials', 'admin.import' => 'Bulk issue', 'admin.students' => 'Students'], 'Administration' => ['admin.issuers' => 'Issuers', 'admin.keys' => 'Verification keys', 'admin.users' => 'Users', 'admin.requests' => 'Request log', 'admin.audit' => 'Audit log']],
-        $u->hasRole('issuer') => ['Registry' => ['admin.dashboard' => 'Overview', 'admin.credentials' => 'Credentials', 'admin.import' => 'Bulk issue', 'admin.students' => 'Students']],
-        $u->hasRole('student') => ['My credentials' => ['student.dashboard' => 'Dashboard', 'student.wallet.index' => 'Wallet', 'student.tokens.index' => 'Verification tokens', 'student.requests.index' => 'Consent requests']],
-        $u->hasRole('employer') => ['Verification' => ['employer.dashboard' => 'Dashboard', 'employer.verify.index' => 'Verify a token', 'employer.bulk.index' => 'Bulk verification', 'employer.requests.create' => 'New request']],
+        $u->hasRole('admin') => ['Registry' => ['admin.dashboard' => 'Overview', 'admin.credentials' => 'Credentials', 'admin.import' => 'Bulk issue', 'admin.students' => 'Students'], 'Administration' => ['admin.issuers' => 'Issuers', 'admin.keys' => 'Verification keys', 'admin.users' => 'Users', 'admin.requests' => 'Request log', 'admin.identity' => 'Identity reviews', 'admin.audit' => 'Audit log']],
+        $u->hasRole('issuer') => ['Registry' => ['admin.dashboard' => 'Overview', 'admin.credentials' => 'Credentials', 'admin.import' => 'Bulk issue', 'admin.students' => 'Students'], 'Identity' => ['issuer.biometrics.index' => 'Biometric enrolment', 'identity-demo.index' => 'Identity match demo']],
+        $u->hasRole('student') => ['My credentials' => ['student.dashboard' => 'Dashboard', 'student.wallet.index' => 'Wallet', 'student.tokens.index' => 'Verification tokens', 'student.requests.index' => 'Consent requests'], 'Identity' => ['student.biometrics.index' => 'Biometric templates']],
+        $u->hasRole('employer') => ['Verification' => ['employer.dashboard' => 'Dashboard', 'employer.verify.index' => 'Verify a token', 'employer.bulk.index' => 'Bulk verification', 'employer.requests.create' => 'New request', 'employer.identity.index' => 'Identity checks']],
+        $u->hasRole('desk_operator') => ['Identity desk' => ['desk.dashboard' => 'Waiting requests', 'identity-demo.index' => 'Identity match demo']],
         default => ['Tasks' => ['external.dashboard' => 'My tasks']],
     };
     $active = fn ($r) => request()->routeIs($r) || request()->routeIs(preg_replace('/\.(dashboard|index)$/', '', $r).'.*') && ! in_array($r, ['admin.dashboard', 'employer.dashboard', 'student.dashboard'], true);
@@ -15,6 +16,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="wallet-session" content="{{ \App\Services\Accounts\WalletSession::marker() }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ? $title.' · ' : '' }}AcademiQ</title>
     <link rel="icon" href="{{ asset('images/logo-placeholder.svg') }}">
@@ -54,6 +56,7 @@
                     @if($unread)<span class="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-bad px-1 text-[10px] font-bold text-white">{{ $unread > 9 ? '9+' : $unread }}</span>@endif
                 </a>
                 <span class="hidden text-sm font-medium sm:inline">{{ $u->name }}</span>
+                <a href="{{ route('account.password') }}" class="rounded-md px-2 py-1.5 text-sm font-medium hover:bg-slate-soft">Password</a>
                 <form method="POST" action="{{ route('logout') }}">@csrf<button class="btn-ghost !py-1.5">Sign out</button></form>
             </div>
         </header>

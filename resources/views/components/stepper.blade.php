@@ -1,5 +1,4 @@
 @props(['steps', 'current' => 1])
-{{-- $current is 1-based: steps before it are done, that one is active. --}}
 <ol class="mb-8 flex flex-wrap items-center gap-2 text-sm" aria-label="Progress">
     @foreach($steps as $i => $label)
         @php($n = $i + 1)

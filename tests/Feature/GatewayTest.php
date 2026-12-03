@@ -59,7 +59,7 @@ class GatewayTest extends TestCase
         $this->assertMatchesRegularExpression('/^REQ-[A-Z0-9]{10}$/', $r->request_id);
         $this->assertSame(['claim_type' => 1, 'param' => 300], $r->requested_checks['academic']);
         $this->assertCount(3, $r->requested_checks['background']);
-        $this->assertSame(0, BackgroundVerification::count()); // nothing routed before consent
+        $this->assertSame(0, BackgroundVerification::count());
         $this->assertNull($r->academic_state);
         $this->assertTrue(UserNotification::where('user_id', (string) $this->student->getKey())->where('type', 'consent_requested')->exists());
         $this->assertTrue(AuditLog::where('action', 'request.created')->exists());
@@ -71,8 +71,8 @@ class GatewayTest extends TestCase
         $e = $this->actingAs($this->employer);
         $e->post('/employer/requests', $this->form(['student_reference' => 'NOPE-1']))->assertSessionHasErrors('student_reference');
         $e->post('/employer/requests', ['student_reference' => 'KUET-G1'])->assertSessionHasErrors('academic_kind');
-        $e->post('/employer/requests', $this->form(['police_basis' => 'x']))->assertSessionHasErrors('police_basis'); // lawful basis required
-        $e->post('/employer/requests', $this->form(['police_participant' => (string) $this->referee->getKey()]))->assertSessionHasErrors('police_participant'); // wrong role
+        $e->post('/employer/requests', $this->form(['police_basis' => 'x']))->assertSessionHasErrors('police_basis');
+        $e->post('/employer/requests', $this->form(['police_participant' => (string) $this->referee->getKey()]))->assertSessionHasErrors('police_participant');
         $e->post('/employer/requests', $this->form(['cgpa_min' => '4.5']))->assertSessionHasErrors('cgpa_min');
         $this->assertSame(0, VerificationRequest::count());
         $this->actingAs($this->student)->post('/employer/requests', $this->form())->assertForbidden();
@@ -95,7 +95,7 @@ class GatewayTest extends TestCase
         $this->assertSame(['academic' => true, 'police' => true, 'reference' => false, 'employment' => true], $c->approved_scope);
         $this->assertNotEmpty($c->authorization_reference);
         $types = BackgroundVerification::pluck('verification_type')->sort()->values()->all();
-        $this->assertSame(['employment', 'police'], $types); // reference was declined, so never routed
+        $this->assertSame(['employment', 'police'], $types);
         $t = BackgroundVerification::where('verification_type', 'police')->first();
         $this->assertSame((string) $this->police->getKey(), $t->participant_reference);
         $this->assertSame('sent', $t->status);
@@ -117,7 +117,6 @@ class GatewayTest extends TestCase
         $this->assertSame('rejected', ConsentRecord::first()->decision);
         $this->assertSame(0, BackgroundVerification::count());
         $this->assertNull($r->fresh()->academic_state);
-        // approving with nothing selected is also a rejection
         $r2 = $this->create();
         $this->actingAs($this->student)->post("/student/requests/{$r2->request_id}/decision", ['decision' => 'approve', 'scope' => []]);
         $this->assertSame('rejected', $r2->fresh()->request_status);
@@ -188,11 +187,11 @@ class GatewayTest extends TestCase
         $collector = app(RequestCollector::class);
 
         $collector->refresh($r->request_id);
-        $this->assertSame('in_progress', $r->fresh()->request_status); // academic + police still open
+        $this->assertSame('in_progress', $r->fresh()->request_status);
 
         VerificationRequest::where('request_id', $r->request_id)->update(['academic_state' => 'done', 'academic_result' => 'TRUE']);
         $collector->refresh($r->request_id);
-        $this->assertSame('in_progress', $r->fresh()->request_status); // police still open
+        $this->assertSame('in_progress', $r->fresh()->request_status);
 
         BackgroundVerification::where('verification_type', 'police')->update(['status' => 'confirmed']);
         $collector->refresh($r->request_id);

@@ -47,7 +47,7 @@ class HardeningTest extends TestCase
         $this->actingAs($a)->get('/notifications')->assertOk()->assertSee('For Alice only');
         $this->actingAs($a)->post("/notifications/$id")->assertRedirect(url('/student'));
         $this->assertNotNull(UserNotification::first()->read_at);
-        $this->actingAs($a)->get('/student')->assertOk(); // layout bell renders
+        $this->actingAs($a)->get('/student')->assertOk();
     }
 
     public function test_notification_redirect_only_follows_same_site_links(): void
@@ -62,7 +62,7 @@ class HardeningTest extends TestCase
         Mail::fake();
         $u = $this->makeUser('student', ['email' => 'mail@example.test']);
 
-        Notifier::send((string) $u->getKey(), 'x', 'No mailer', 'b'); // tests run with MAIL_MAILER=array
+        Notifier::send((string) $u->getKey(), 'x', 'No mailer', 'b');
         Mail::assertNothingSent();
         $this->assertNull(UserNotification::first()->emailed_at);
 
@@ -79,8 +79,8 @@ class HardeningTest extends TestCase
         config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1, 'mail.mailers.smtp.timeout' => 1]);
         Notifier::send((string) $u->getKey(), 'x', 'Unreachable', 'b');
         $n = UserNotification::first();
-        $this->assertNotNull($n); // in-app copy kept
-        $this->assertNull($n->emailed_at); // not marked delivered
+        $this->assertNotNull($n);
+        $this->assertNull($n->emailed_at);
     }
 
     public function test_notifications_created_for_credential_lifecycle(): void
@@ -118,15 +118,16 @@ class HardeningTest extends TestCase
 
     public function test_demo_command_is_repeatable_and_env_guarded(): void
     {
-        config(['academiq.issuer_key_path' => storage_path('app/issuer-keys-test')]); // never touch the dev key directory
+        config(['academiq.issuer_key_path' => storage_path('app/issuer-keys-test')]);
         $this->artisan('academiq:demo')->assertSuccessful();
-        $this->artisan('academiq:demo')->assertSuccessful(); // second run: no duplicates
-        $this->assertSame(8, User::count());
+        $this->artisan('academiq:demo')->assertSuccessful();
+        $this->assertSame(9, User::count());
         $this->assertSame(2, AuthorizedIssuer::count());
         $this->assertSame(2, StudentReference::count());
         $this->assertSame(1, EmployerProfile::count());
         $this->assertSame(1, VerificationKey::where('circuit_id', 'credential')->count());
-        foreach (['admin', 'issuer', 'student', 'employer', 'police_verifier', 'referee', 'previous_employer'] as $role) {
+        $this->assertSame(1, VerificationKey::where('circuit_id', 'claimset')->where('status', 'active')->count());
+        foreach (['admin', 'issuer', 'student', 'employer', 'police_verifier', 'referee', 'previous_employer', 'desk_operator'] as $role) {
             $this->assertTrue(User::where('role', $role)->exists(), $role);
         }
         $this->post('/login', ['email' => 'student1@demo.academiq.test', 'password' => 'demo-password-123'])->assertRedirect(route('student.dashboard'));

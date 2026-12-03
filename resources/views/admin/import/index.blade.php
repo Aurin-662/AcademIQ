@@ -1,4 +1,5 @@
 <x-layouts.app title="Bulk issue credentials">
+    <x-signing-key-warning />
     @error('file')<div class="mb-4 rounded-lg border border-bad/30 bg-bad/10 p-3 text-sm text-bad">{{ $message }}</div>@enderror
     <form method="POST" action="{{ route('admin.import.preview') }}" enctype="multipart/form-data" class="card mb-8 grid gap-4">
         @csrf

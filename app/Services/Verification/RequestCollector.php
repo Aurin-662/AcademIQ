@@ -8,7 +8,6 @@ use App\Models\VerificationRequest;
 use App\Services\AuditLogger;
 use App\Services\Notifier;
 
-/** 3.7: collect academic + background outcomes and complete the request when nothing is outstanding. */
 class RequestCollector
 {
     private const OPEN_TASK = ['sent', 'pending'];
@@ -24,7 +23,6 @@ class RequestCollector
         if ($academicOpen || $tasksOpen) {
             return;
         }
-        // Atomic: only one caller completes the request, so the completion event fires once.
         if (VerificationRequest::where('request_id', $requestId)->where('request_status', 'in_progress')->update(['request_status' => 'completed', 'completed_at' => now()]) !== 1) {
             return;
         }
@@ -34,7 +32,6 @@ class RequestCollector
         event(new VerificationCompleted($requestId));
     }
 
-    /** Employer-safe view: statuses and permitted outcomes only. No remarks, proofs or credential data. */
     public function summary(VerificationRequest $req): array
     {
         $scope = app(GatewayService::class)->scopeOf($req);
@@ -42,7 +39,13 @@ class RequestCollector
         $rows = [];
         if (isset($scope['academic'])) {
             $declined = $consent && ! ($consent->approved_scope['academic'] ?? false);
-            $rows[] = ['label' => ClaimDescriber::academic($req->requested_checks['academic']), 'status' => $this->academicStatus($req, $consent, $declined)];
+            if ($req->academic_state === 'done' && $req->academic_breakdown) {
+                foreach ($req->academic_breakdown as $c) {
+                    $rows[] = ['label' => $c['label'], 'status' => $c['result'] === TokenVerifier::PASS ? 'verified' : 'not met'];
+                }
+            } else {
+                $rows[] = ['label' => ClaimDescriber::academic($req->requested_checks['academic']), 'status' => $this->academicStatus($req, $consent, $declined)];
+            }
         }
         foreach ($req->requested_checks['background'] as $t) {
             $task = BackgroundVerification::where('request_id', $req->request_id)->where('verification_type', $t['type'])->first();

@@ -14,17 +14,10 @@ use App\Services\Verification\RequestCollector;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
-/**
- * Processes 4.1 police, 4.2 reference, 4.3 work experience.
- * A response is recorded only from the assigned participant, once, while the request is still in progress.
- * Nothing here is an official integration: responses are typed in manually by the participant.
- */
 class BackgroundService
 {
-    /** role => verification type */
     public const TYPE_FOR_ROLE = ['police_verifier' => 'police', 'referee' => 'reference', 'previous_employer' => 'employment'];
 
-    /** outcome => resulting task status, per type */
     public const OUTCOMES = [
         'police' => ['clear' => 'confirmed', 'adverse_record' => 'rejected', 'unable_to_verify' => 'unable_to_verify'],
         'reference' => ['recommend' => 'responded', 'recommend_with_reservations' => 'responded', 'not_recommend' => 'responded', 'decline_to_comment' => 'unable_to_verify'],
@@ -33,7 +26,6 @@ class BackgroundService
 
     public function __construct(private RequestCollector $collector) {}
 
-    /** Tasks visible to this participant: assigned to them, and of their own check type. */
     public function tasksFor(User $participant)
     {
         return BackgroundVerification::where('participant_reference', (string) $participant->getKey())
@@ -54,7 +46,6 @@ class BackgroundService
             if (! $req || $req->request_status !== 'in_progress' || $task->due_at->isPast()) {
                 throw ValidationException::withMessages(['task' => 'This request is no longer open for responses.']);
             }
-            // Compare-and-set: the first response wins, replays are refused.
             $won = BackgroundVerification::where('_id', $task->getKey())->where('status', 'sent')
                 ->update(['status' => $status, 'outcome' => $outcome, 'response_timestamp' => now(), 'response_reference' => $reference]);
             if ($won !== 1) {

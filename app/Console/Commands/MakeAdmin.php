@@ -13,8 +13,8 @@ class MakeAdmin extends Command
 
     public function handle(): int
     {
-        $pw = $this->option('password') ?: $this->secret('Password (min 10 chars)');
-        if (strlen((string) $pw) < 10) {
+        $pw = $this->option('password') ?: $this->secret('Password (min '.config('academiq.password_min').' chars)');
+        if (strlen((string) $pw) < config('academiq.password_min')) {
             $this->error('Password too short.');
             return 1;
         }

@@ -11,13 +11,11 @@ class SecurityHeaders
     {
         $response = $next($request);
 
-        // Vite dev server (only when `npm run dev` is running) needs its own origin allowed.
         $dev = is_file(public_path('hot')) ? ' http://localhost:5173 ws://localhost:5173' : '';
         $csp = implode('; ', [
             "default-src 'self'",
-            // 'unsafe-eval': Alpine.js standard build; 'wasm-unsafe-eval': SnarkJS/WebAssembly proving. No inline <script> blocks are allowed.
             "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'".$dev,
-            "script-src-attr 'unsafe-inline'", // confirm() handlers on forms
+            "script-src-attr 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com".$dev,
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data:",

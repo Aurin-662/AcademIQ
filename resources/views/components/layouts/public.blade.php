@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="wallet-session" content="{{ \App\Services\Accounts\WalletSession::marker() }}">
     <title>{{ isset($title) ? $title.' · ' : '' }}AcademiQ</title>
     <meta name="description" content="{{ $description ?? 'Trust Academic Credentials. Verify Without Revealing.' }}">
     <link rel="icon" href="{{ asset('images/logo-placeholder.svg') }}">

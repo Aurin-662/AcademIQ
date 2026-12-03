@@ -13,28 +13,17 @@ use App\Services\Credentials\FieldEncoder;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
-/**
- * Phase 2: holder-generated verification tokens for circuit "claimset" v1 (zkp/circuits/claimset.circom).
- * prepare(): student picks claims -> server fixes the public parameters and reserves a token id.
- * submit():  browser returns {proof, publicSignals}; server checks every public signal against the reservation and the
- *            credential record, verifies Groth16, then activates the token. Private inputs never arrive.
- */
 class TokenService
 {
     public const CIRCUIT = 'claimset';
-    public const LADDER = [200, 250, 300, 325, 350, 375, 400]; // cgpa x100, same order as cgpa_ge[0..6]
+    public const LADDER = [200, 250, 300, 325, 350, 375, 400];
     public const PENDING_MINUTES = 15;
     private const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
-    // publicSignals indexes (see circuit header)
     public const I_YEAR = 7, I_INST = 8, I_DEG = 9, I_PROG = 10, I_REVEAL = 11, I_COMMIT = 12, I_AX = 13, I_AY = 14, I_BIND = 15;
 
     public function __construct(private Groth16Verifier $verifier) {}
 
-    /**
-     * @param array $sel {credential_id, expiry_days, cgpa?:{mode:threshold|reveal}, year?:{lo,hi}, institution?:{code}, degree?:{code}, department?:{code}}
-     * @return array instruction for the browser prover
-     */
     public function prepare(User $student, array $sel): array
     {
         $ref = $this->ref($student);
@@ -46,7 +35,7 @@ class TokenService
         }
         $tokenId = $this->newTokenId();
         $bind = FieldEncoder::fromString($tokenId);
-        $pub = $this->publicInputs($sel, $bind);
+        $pub = self::publicInputs($sel, $bind);
 
         VerificationToken::create([
             'token_id' => $tokenId, 'student_reference' => $ref, 'credential_id' => $cred->credential_id, 'commitment_v2' => $cred->commitment_v2,
@@ -60,7 +49,6 @@ class TokenService
         ];
     }
 
-    /** @return array{result:string,message:string,token_id?:string,category?:string} result: OK | FAILED | REJECTED | ERROR */
     public function submit(User $student, string $tokenId, string $credentialId, array $proof, array $signals): array
     {
         $ref = $this->ref($student);
@@ -90,14 +78,13 @@ class TokenService
         if (! $vk) {
             return $this->reject($student, $tokenId, 'unknown_circuit', 'Unsupported or retired circuit.');
         }
-        // Single-use gate: only one submission moves the token out of pending.
         if (VerificationToken::where('token_id', $tokenId)->where('status', 'pending')->update(['status' => 'verifying']) !== 1) {
             return $this->reject($student, $tokenId, 'duplicate_submission', 'A proof was already submitted for this token.');
         }
         try {
             $ok = $this->verifier->verify($vk->verification_key, $proof, $s);
         } catch (Throwable $e) {
-            VerificationToken::where('token_id', $tokenId)->update(['status' => 'pending']); // system error: allow retry
+            VerificationToken::where('token_id', $tokenId)->update(['status' => 'pending']);
             report($e);
 
             return ['result' => 'ERROR', 'message' => 'Verification could not be completed. Please try again.'];
@@ -108,7 +95,6 @@ class TokenService
 
             return ['result' => 'FAILED', 'message' => 'Proof did not verify.', 'category' => 'invalid_proof'];
         }
-        // Consent to share is recorded here: generating the token is the student's act of sharing. Revoking the token withdraws it.
         VerificationToken::where('token_id', $tokenId)->update(['status' => 'active', 'proof' => $proof, 'public_signals' => $s,
             'expires_at' => now()->addDays((int) $t->expiry_days), 'consented_at' => now(), 'updated_at' => now()]);
         AuditLogger::log('token.created', 'verification_token', $tokenId, ['credential_id' => $cred->credential_id, 'claims' => array_column($t->claims, 'claim'), 'expiry_days' => (int) $t->expiry_days, 'consent' => 'granted'], $student);
@@ -127,7 +113,6 @@ class TokenService
         return $t->refresh();
     }
 
-    /** Token ID: 16 chars of a 32-symbol alphabet = 80 random bits, formatted ACQ-XXXX-XXXX-XXXX-XXXX. */
     private function newTokenId(): string
     {
         do {
@@ -143,8 +128,7 @@ class TokenService
         return $id;
     }
 
-    /** Public inputs 15..26 (bind, sel_*, rev, year range, expected codes) as decimal strings. */
-    private function publicInputs(array $sel, string $bind): array
+    public static function publicInputs(array $sel, string $bind): array
     {
         $y = $sel['year'] ?? null;
 
@@ -157,7 +141,6 @@ class TokenService
         ];
     }
 
-    /** Human-readable claim list stored on the token (what was proven, never values). */
     private function claims(array $sel): array
     {
         $out = [];

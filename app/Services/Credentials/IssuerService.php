@@ -24,7 +24,6 @@ class IssuerService
         return $issuer;
     }
 
-    /** New key becomes current; old key is retired (credentials it signed stay verifiable until re-issued or revoked). */
     public function rotate(AuthorizedIssuer $issuer): AuthorizedIssuer
     {
         $k = $this->keys->generate();

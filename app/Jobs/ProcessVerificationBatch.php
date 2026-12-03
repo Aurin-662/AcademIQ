@@ -9,7 +9,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 
-/** Runs a bulk verification to completion on a queue worker. Only dispatched when QUEUE_CONNECTION is not "sync". */
 class ProcessVerificationBatch implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable;

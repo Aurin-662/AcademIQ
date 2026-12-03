@@ -67,7 +67,6 @@ class CredentialController extends Controller
             'cgpa' => ['required', 'regex:/^(?:[0-3](?:\.\d{1,2})?|4(?:\.00?)?)$/'],
             'programme_code' => ['required', 'integer', Rule::in(array_keys(config('academiq.programmes')))],
             'degree_category' => ['required', 'integer', Rule::in(array_keys(config('academiq.degrees')))],
-            // nullable: the form always sends them; the service defaults (KUET, year of issue_date) keep API/test callers working.
             'institution_code' => ['nullable', 'integer', Rule::in(array_keys(config('academiq.institutions')))],
             'passing_year' => ['nullable', 'integer', 'between:'.config('academiq.min_passing_year').','.now()->year],
             'issue_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],

@@ -8,7 +8,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 use ZipArchive;
 
-/** Processes 1.1 (bulk import): parse CSV/XLSX and validate every row before anything is issued. No crypto, no writes. */
 class BulkImport
 {
     public const COLUMNS = ['student_id', 'name', 'institution', 'degree', 'department', 'cgpa', 'passing_year'];
@@ -18,13 +17,11 @@ class BulkImport
         return implode(',', self::COLUMNS)."\r\nKUET-2001,Example Student,KUET,BSc,CSE,3.52,".now()->year."\r\n";
     }
 
-    /** Raw cell grid of a CSV or XLSX upload (also used by bulk verification). @return array<int,array<int,string>> */
     public function grid(UploadedFile $file): array
     {
         return strtolower($file->getClientOriginalExtension()) === 'xlsx' ? $this->xlsx($file->getRealPath()) : $this->csv($file->getRealPath());
     }
 
-    /** @return array<int,array<string,string>> rows keyed by spreadsheet row number (header = row 1), header names lowercased */
     public function parse(UploadedFile $file): array
     {
         $grid = $this->grid($file);
@@ -53,11 +50,6 @@ class BulkImport
         return $rows;
     }
 
-    /**
-     * @param array<int,array<string,string>> $rows
-     * @return array{valid:array<int,array>,invalid:array<int,array{ref:string,errors:string[]}>,preview:array<int,array>}
-     *   valid = claims ready for CredentialService::issueBatch; preview = every row with errors/warnings for the table
-     */
     public function validate(array $rows): array
     {
         $students = StudentReference::whereIn('student_reference', array_values(array_unique(array_column($rows, 'student_id'))))->get()->keyBy('student_reference');
@@ -131,7 +123,6 @@ class BulkImport
         return compact('valid', 'invalid', 'preview');
     }
 
-    /** Free text -> code via label, label's "(...)" part, or configured aliases. Null when unknown. */
     public static function resolve(string $table, string $text): ?int
     {
         $want = self::norm($text);
@@ -167,7 +158,6 @@ class BulkImport
         return $grid;
     }
 
-    /** Minimal first-sheet XLSX reader (zip + XML, no dependency). Formulas/dates are not evaluated; use plain values. */
     private function xlsx(string $path): array
     {
         $z = new ZipArchive;

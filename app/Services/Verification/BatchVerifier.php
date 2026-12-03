@@ -12,12 +12,6 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
-/**
- * Phase 4: bulk verification. The items collection is the work queue: create() stages every row, step() claims and
- * checks pending rows a few at a time (safe to call from several workers or browser tabs), and the batch finishes itself
- * when nothing is pending. Each token goes through the same TokenVerifier::check as a single verification, so every
- * check is gated, logged to token_usage_logs and audited, with the batch id attached.
- */
 class BatchVerifier
 {
     public const CHUNK = 10;
@@ -25,10 +19,6 @@ class BatchVerifier
 
     public function __construct(private TokenVerifier $verifier) {}
 
-    /**
-     * @param array<int,array{token:string,name?:?string,cv_ref?:?string}> $rows in source order
-     * @param array $criteria normalised by TokenVerifier::criteria()
-     */
     public function create(User $user, array $criteria, array $rows): VerificationBatch
     {
         $max = config('academiq.bulk_max_tokens');
@@ -74,20 +64,18 @@ class BatchVerifier
         return $batch->refresh();
     }
 
-    /** Process up to $n pending rows. Idempotent and concurrency-safe. @return array progress() */
     public function step(VerificationBatch $b, int $n = self::CHUNK): array
     {
         if ($b->status === 'done') {
             return $this->progress($b);
         }
         VerificationBatch::where('batch_id', $b->batch_id)->where('status', 'queued')->update(['status' => 'running']);
-        // A worker that died mid-row leaves it 'processing'; give such rows back to the queue.
         VerificationBatchItem::where('batch_id', $b->batch_id)->where('status', 'processing')->where('claimed_at', '<', now()->subMinutes(self::STALE_MINUTES))->update(['status' => 'pending']);
 
         $user = User::find($b->verifier_id);
         foreach (VerificationBatchItem::where('batch_id', $b->batch_id)->where('status', 'pending')->orderBy('row')->limit($n)->get() as $item) {
             if (VerificationBatchItem::where('_id', $item->getKey())->where('status', 'pending')->update(['status' => 'processing', 'claimed_at' => now()]) !== 1) {
-                continue; // someone else took it
+                continue;
             }
             try {
                 $r = $this->verifier->check($user, $item->token_id, $b->criteria, ['batch_id' => $b->batch_id]);
@@ -102,7 +90,6 @@ class BatchVerifier
         return $this->progress($b->refresh());
     }
 
-    /** @return array{status:string,total:int,processed:int,counts:array<string,int>} */
     public function progress(VerificationBatch $b): array
     {
         $items = VerificationBatchItem::where('batch_id', $b->batch_id)->get(['status', 'overall']);
@@ -129,7 +116,6 @@ class BatchVerifier
         if (VerificationBatchItem::where('batch_id', $b->batch_id)->whereIn('status', ['pending', 'processing'])->exists()) {
             return;
         }
-        // Atomic: exactly one caller completes the batch (and writes the audit entry).
         if (VerificationBatch::where('batch_id', $b->batch_id)->where('status', '!=', 'done')->update(['status' => 'done', 'finished_at' => now()]) === 1) {
             AuditLogger::log('bulk.completed', 'verification_batch', $b->batch_id, ['counts' => $this->progress($b->refresh())['counts']], User::find($b->verifier_id));
         }

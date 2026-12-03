@@ -13,6 +13,20 @@
             <p class="mt-2 text-sm text-muted">Expires {{ $t->expires_at->format('Y-m-d') }}. Hidden values are never shown to you.</p>
         </div>
 
+        @if($t->isUsable())
+        <div class="card">
+            <x-biometric.simulation-banner />
+            <h2 class="font-bold">Identity check</h2>
+            <p class="mt-1 text-sm text-muted">Ask the KUET identity desk to confirm, by fingerprint and iris, that the applicant is the holder of this credential. The applicant is notified and must visit the desk.</p>
+            @error('identity')<p class="mt-1 text-sm text-bad">{{ $message }}</p>@enderror
+            <form method="POST" action="{{ route('employer.identity.store') }}" class="mt-3">
+                @csrf
+                <input type="hidden" name="token_id" value="{{ $tokenId }}">
+                <button class="btn-ghost" type="submit">Request identity check</button>
+            </form>
+        </div>
+        @endif
+
         <form method="POST" action="{{ route('employer.verify.check', $tokenId) }}" class="card space-y-4">
             @csrf
             <h2 class="text-lg font-bold">Criteria</h2>

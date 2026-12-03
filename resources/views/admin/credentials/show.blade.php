@@ -8,6 +8,7 @@
         <p class="sm:col-span-2"><span class="text-muted">Commitment (public)</span><br><span class="break-all font-mono text-xs">{{ $credential->commitment }}</span></p>
         @if($credential->credential_status === 'revoked')<p class="sm:col-span-2 text-bad">Revoked: {{ $credential->revocation_reason }}</p>@endif
     </div>
+    @if($credential->needsReissue())<p class="mt-4 rounded-lg bg-warn/15 p-3 text-sm text-warn">The student replaced their wallet key on {{ $credential->reissue_requested_at->format('Y-m-d H:i') }} UTC and cannot use this credential. Check that it was really them, then choose "Issue new version" and enter the values again.</p>@endif
     <p class="mt-3 text-xs text-muted">Private academic values are not stored by the server and are not shown here.</p>
 
     <h2 class="mb-2 mt-8 text-lg font-bold">Version history</h2>

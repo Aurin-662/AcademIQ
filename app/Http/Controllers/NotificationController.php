@@ -12,7 +12,6 @@ class NotificationController extends Controller
         return view('notifications', ['items' => UserNotification::where('user_id', (string) $request->user()->getKey())->orderByDesc('created_at')->paginate(20)]);
     }
 
-    /** Marks one (or all) of the CURRENT user's notifications read. Another user's id yields 404. */
     public function read(Request $request, ?string $id = null)
     {
         $mine = UserNotification::where('user_id', (string) $request->user()->getKey());
@@ -26,7 +25,6 @@ class NotificationController extends Controller
             $n->update(['read_at' => now()]);
         }
 
-        // Follow only same-site links.
         return redirect($n->url && str_starts_with($n->url, url('/')) ? $n->url : route('notifications'));
     }
 }

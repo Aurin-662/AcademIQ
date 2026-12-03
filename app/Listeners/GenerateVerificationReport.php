@@ -14,7 +14,6 @@ class GenerateVerificationReport
         try {
             app(ReportService::class)->generate($event->requestId);
         } catch (Throwable $e) {
-            // A rendering failure must not undo completion; retry with: php artisan academiq:generate-report <request_id>
             report($e);
             AuditLogger::log('report.failed', 'verification_request', $event->requestId);
         }

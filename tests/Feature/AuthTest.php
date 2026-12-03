@@ -12,10 +12,10 @@ class AuthTest extends TestCase
 {
     public function test_student_registration_creates_profile_and_logs_in(): void
     {
-        $this->post('/register', ['role' => 'student', 'name' => 'S', 'email' => 's@example.test', 'password' => 'long-enough-pw', 'password_confirmation' => 'long-enough-pw', 'student_reference' => 'KUET-2001'])
+        $this->post('/register', ['role' => 'student', 'name' => 'Sam Sen', 'email' => 'sen2207001@stud.kuet.ac.bd', 'password' => 'long-enough-pw', 'password_confirmation' => 'long-enough-pw', 'student_reference' => '2207001', 'department' => 1])
             ->assertRedirect(route('student.dashboard'));
         $this->assertAuthenticated();
-        $this->assertSame('student', User::where('email', 's@example.test')->first()->role);
+        $this->assertSame('student', User::where('email', 'sen2207001@stud.kuet.ac.bd')->first()->role);
         $this->assertTrue(AuditLog::where('action', 'auth.register')->exists());
     }
 

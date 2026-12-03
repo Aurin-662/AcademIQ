@@ -12,6 +12,7 @@ use App\Models\VerificationRequest;
 use App\Services\Verification\ClaimDescriber;
 use App\Services\Verification\GatewayService;
 use App\Services\Verification\RequestCollector;
+use App\Services\ZKP\TokenService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -30,15 +31,22 @@ class RequestController extends Controller
     public function create()
     {
         return view('employer.requests.create', [
+            'cgpaLevels' => self::cgpaLevels(),
             'police' => $this->participants('police_verifier'), 'referees' => $this->participants('referee'), 'employers' => $this->participants('previous_employer'),
         ]);
     }
 
     public function store(Request $request, GatewayService $gateway)
     {
+        $year = ['nullable', 'integer', 'min:'.config('academiq.min_passing_year'), 'max:'.now()->year];
         $d = $request->validate([
             'student_reference' => ['required', 'string', 'max:40', 'regex:/^[A-Za-z0-9\-_]+$/'],
-            'academic_kind' => ['nullable', Rule::in(['cgpa', 'programme', 'degree', 'issuer'])],
+            'academic_kind' => ['nullable', Rule::in(['cgpa', 'programme', 'degree', 'issuer', 'combined'])],
+            'combined_cgpa' => ['nullable', Rule::in(self::cgpaLevels())],
+            'combined_year_from' => $year, 'combined_year_to' => $year,
+            'combined_department' => ['nullable', Rule::in(array_keys(config('academiq.programmes')))],
+            'combined_degree' => ['nullable', Rule::in(array_keys(config('academiq.degrees')))],
+            'combined_institution' => ['nullable', Rule::in(array_keys(config('academiq.institutions')))],
             'cgpa_min' => ['required_if:academic_kind,cgpa', 'nullable', 'regex:/^(?:[0-3](?:\.\d{1,2})?|4(?:\.00?)?)$/'],
             'programme_code' => ['required_if:academic_kind,programme', 'nullable', Rule::in(array_keys(config('academiq.programmes')))],
             'degree_category' => ['required_if:academic_kind,degree', 'nullable', Rule::in(array_keys(config('academiq.degrees')))],
@@ -58,7 +66,6 @@ class RequestController extends Controller
 
     public function show(Request $request, RequestCollector $collector, string $requestId)
     {
-        // Scoped to the owning employer: another employer's id yields 404.
         $req = VerificationRequest::where('request_id', $requestId)->where('employer_id', (string) $request->user()->getKey())->firstOrFail();
         $consent = ConsentRecord::where('request_id', $requestId)->first();
 
@@ -67,6 +74,11 @@ class RequestController extends Controller
             ->each(fn ($a) => $a->actor_name = User::find($a->actor_id)?->name ?? 'unknown') : collect();
 
         return view('employer.requests.show', ['req' => $req, 'rows' => $collector->summary($req), 'consent' => $consent, 'report' => $report, 'accesses' => $accesses]);
+    }
+
+    private static function cgpaLevels(): array
+    {
+        return array_map(fn ($x) => number_format($x / 100, 2), TokenService::LADDER);
     }
 
     private function participants(string $role)

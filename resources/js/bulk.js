@@ -1,5 +1,3 @@
-// Bulk verification progress. With a queue worker the page only polls; with the sync queue driver it drives the batch
-// forward in small server-side chunks, so no single request runs long. Reloads into the results table when done.
 const csrf = () => document.querySelector('meta[name=csrf-token]')?.content;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

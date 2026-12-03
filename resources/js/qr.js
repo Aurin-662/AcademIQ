@@ -1,9 +1,5 @@
-// QR helpers. The QR encodes ONLY the verification URL (which contains the token id); never a proof or any credential data.
-// Libraries load on demand so pages without QR stay small.
-
 const download = (href, name) => Object.assign(document.createElement('a'), { href, download: name }).click();
 
-// Holder side: show the QR, download it as PNG, or download a CV-ready badge (QR + token + claims summary).
 export const qrtools = (cfg) => ({
     qr: '',
     async init() {
@@ -31,9 +27,8 @@ export const qrtools = (cfg) => ({
     },
 });
 
-// Verifier side: camera scan or uploaded image -> token id -> opens the criteria page. Decoding is local (jsQR).
 export const qrscan = (cfg) => ({
-    on: false, err: '', stream: null, timer: null, found: [], // found: collect mode (bulk): tokens scanned this session, deduplicated
+    on: false, err: '', stream: null, timer: null, found: [],
     async decode(src, w, h) {
         const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
         const g = canvas.getContext('2d', { willReadFrequently: true });
@@ -44,7 +39,7 @@ export const qrscan = (cfg) => ({
     open(text) {
         const m = String(text).toUpperCase().match(/ACQ(?:-[0-9A-Z]{4}){4}/);
         if (!m) { this.err = 'That QR code is not an AcademiQ token.'; return false; }
-        if (cfg.collect) { if (!this.found.includes(m[0])) this.found.push(m[0]); this.err = ''; return true; } // keep scanning
+        if (cfg.collect) { if (!this.found.includes(m[0])) this.found.push(m[0]); this.err = ''; return true; }
         this.stop();
         window.location.href = cfg.showUrl.replace('__ID__', m[0]);
         return true;

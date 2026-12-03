@@ -5,7 +5,6 @@ namespace App\Models;
 use LogicException;
 use MongoDB\Laravel\Eloquent\Model;
 
-/** Append-only: normal application code cannot update or delete rows. */
 class AuditLog extends Model
 {
     protected $connection = 'mongodb';

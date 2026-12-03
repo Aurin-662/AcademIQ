@@ -1,4 +1,5 @@
 <x-layouts.app title="Review import">
+    <x-signing-key-warning />
     <div class="mb-4 flex flex-wrap items-center gap-4">
         <p class="text-sm"><strong>{{ $validCount }}</strong> valid · <strong class="{{ $invalidCount ? 'text-bad' : '' }}">{{ $invalidCount }}</strong> with errors (will be skipped and listed in the error report)</p>
         <form method="POST" action="{{ route('admin.import.commit') }}" class="ml-auto">

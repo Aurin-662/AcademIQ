@@ -3,7 +3,6 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\Schema;
 
-// Mongo indexes and uniqueness guarantees. NOT run automatically; run only on explicit instruction.
 return new class extends Migration
 {
     protected $connection = 'mongodb';
@@ -38,6 +37,5 @@ return new class extends Migration
 
     public function down(): void
     {
-        // indexes left in place intentionally
     }
 };

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\AuthorizedIssuer;
 use App\Models\Credential;
+use App\Models\CredentialDelivery;
 use App\Models\StudentProfile;
 use App\Models\StudentReference;
 use App\Models\VerificationReport;
@@ -20,7 +21,6 @@ class DashboardController extends Controller
 
     public function admin()
     {
-        // Issuance activity for the last 14 days, from the audit log (real events only).
         $since = now()->subDays(13)->startOfDay();
         $byDay = AuditLog::where('action', 'credential.issued')->where('timestamp', '>=', $since)->get()
             ->groupBy(fn ($l) => $l->timestamp->format('Y-m-d'))->map->count();
@@ -46,7 +46,12 @@ class DashboardController extends Controller
     {
         $ref = StudentProfile::where('user_id', (string) auth()->id())->value('student_reference') ?? '-';
 
+        $record = StudentReference::where('student_reference', $ref)->first();
+
         return view('student.dashboard', [
+            'record' => $record,
+            'waiting' => CredentialDelivery::where('student_reference', $ref)->whereNull('delivered_at')->count(),
+            'reissue' => Credential::where('student_reference', $ref)->where('credential_status', 'active')->whereNotNull('reissue_requested_at')->count(),
             'pending' => VerificationRequest::where('student_reference', $ref)->where('request_status', 'awaiting_consent')->orderBy('created_at', 'desc')->get(),
             'proofs' => VerificationRequest::where('student_reference', $ref)->where('request_status', 'in_progress')->where('academic_state', 'pending')->get(),
             'credentials' => Credential::where('student_reference', $ref)->where('credential_status', 'active')->count(),

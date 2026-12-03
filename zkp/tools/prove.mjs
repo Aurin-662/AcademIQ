@@ -1,5 +1,3 @@
-// DEV/TEST ONLY: proof generation outside a browser (the real prover runs in the student's browser).
-// stdin: {input, wasm, zkey}; stdout: {proof, publicSignals}.
 import * as snarkjs from 'snarkjs';
 
 let s = '';

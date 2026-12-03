@@ -5,7 +5,6 @@ namespace App\Services\ZKP;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 
-/** Cryptographic verification via SnarkJS (zkp/tools/verify.mjs). Proof material is passed on stdin and never stored or logged. */
 class Groth16Verifier
 {
     public function verify(array $vkey, array $proof, array $publicSignals): bool

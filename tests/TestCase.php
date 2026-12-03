@@ -12,7 +12,6 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
         $db = DB::connection('mongodb')->getDatabase();
-        // Safety: only ever wipe a *_test database.
         if (! str_ends_with($db->getDatabaseName(), '_test')) {
             $this->fail('Refusing to wipe non-test database '.$db->getDatabaseName());
         }

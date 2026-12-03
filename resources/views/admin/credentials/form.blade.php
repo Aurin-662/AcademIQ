@@ -1,6 +1,7 @@
 <x-layouts.app :title="$credential ? 'Issue new version' : 'Issue credential'" :subtitle="$credential ? 'Corrected values produce a new signed version. The old version stops verifying.' : 'Look up the student, confirm the details, and issue. For many students use bulk import.'">
     @if($credential)<p class="mb-4 text-sm text-muted">Updating {{ $credential->credential_id }} for {{ $credential->student_reference }}. Enter the full corrected values; a new version, commitment and signature are generated.</p>@endif
     @unless($credential)<p class="mb-4 text-sm text-muted">Issuing many? <a class="underline" href="{{ route('admin.import') }}">Bulk import from CSV/XLSX</a>.</p>@endunless
+    <x-signing-key-warning />
     @error('credential')<div class="mb-4 rounded-lg border border-bad/30 bg-bad/10 p-3 text-sm text-bad">{{ $message }}</div>@enderror
     @if($errors->has('student_reference') && $credential)<div class="mb-4 rounded-lg border border-bad/30 bg-bad/10 p-3 text-sm text-bad">{{ $errors->first('student_reference') }}</div>@endif
     <form method="POST" action="{{ $credential ? route('admin.credentials.update', $credential->credential_id) : route('admin.credentials.store') }}" class="card grid gap-4 sm:grid-cols-2">

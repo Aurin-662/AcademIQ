@@ -14,6 +14,11 @@ class PublicPagesTest extends TestCase
         }
     }
 
+    public function test_routes_without_a_view_are_not_exposed(): void
+    {
+        $this->get('/issuers')->assertNotFound();
+    }
+
     public function test_contact_validates_and_persists(): void
     {
         $this->post('/contact', ['name' => ''])->assertSessionHasErrors(['name', 'email', 'subject', 'message']);

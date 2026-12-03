@@ -1,5 +1,5 @@
 <x-layouts.app title="Generate verification token">
-<div x-data="wallet({ keyUrl: '{{ route('student.wallet.key.set') }}', credentialsUrl: '{{ route('student.wallet.credentials') }}', deliveriesUrl: '{{ route('student.wallet.deliveries') }}', ackUrl: '{{ route('student.wallet.ack', '__ID__') }}', hasServerKey: {{ $ref->wallet_public_key ? 'true' : 'false' }}, prepareUrl: '{{ route('student.tokens.prepare') }}', submitUrl: '{{ route('student.tokens.submit') }}', showUrl: '{{ route('student.tokens.show', '__ID__') }}' })" x-init="init()" class="max-w-2xl space-y-4">
+<div x-data="wallet({{ \Illuminate\Support\Js::from(\App\Services\Accounts\WalletSession::config($ref, ['prepareUrl' => route('student.tokens.prepare'), 'submitUrl' => route('student.tokens.submit'), 'showUrl' => route('student.tokens.show', '__ID__')])) }})" class="max-w-2xl space-y-4">
     <p x-show="err" x-cloak class="rounded-lg border border-bad/30 bg-bad/10 p-3 text-sm text-bad" role="alert" x-text="err"></p>
 
     <div class="card text-sm text-muted">Choose what to prove. Your browser builds the zero-knowledge proof locally; only the proof and the public results leave this device. Exact values stay hidden unless you choose to reveal them.</div>
@@ -8,6 +8,7 @@
         <label class="label" for="pu">Wallet passphrase</label>
         <input class="input" id="pu" type="password" x-model="pass" autocomplete="current-password" required>
         <button class="btn-primary" :disabled="busy" type="submit">Unlock wallet</button>
+        <p class="text-sm"><a class="text-kuet underline" href="{{ route('student.wallet.index') }}">Forgot your passphrase?</a></p>
     </form>
     <p x-show="state === 'setup'" x-cloak class="card text-sm text-muted">No wallet found in this browser. <a class="underline" href="{{ route('student.wallet.index') }}">Open your wallet</a> to set it up or restore a backup.</p>
 

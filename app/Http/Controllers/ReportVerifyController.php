@@ -6,7 +6,6 @@ use App\Services\AuditLogger;
 use App\Services\Reports\ReportService;
 use Illuminate\Http\Request;
 
-/** Public authenticity check. Discloses only that the pair is valid, the request id and the generation date. */
 class ReportVerifyController extends Controller
 {
     public function check(Request $request, ReportService $svc)

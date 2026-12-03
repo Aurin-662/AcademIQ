@@ -16,18 +16,17 @@ class PasswordController extends Controller
         $request->validate(['email' => ['required', 'email']]);
         Password::sendResetLink(['email' => $request->string('email')->toString()]);
 
-        // Same response either way: no account enumeration.
         return back()->with('status', 'If that email has an account, a reset link has been sent.');
     }
 
     public function update(Request $request)
     {
-        $request->validate(['token' => ['required', 'string'], 'email' => ['required', 'email'], 'password' => ['required', 'string', 'min:10', 'max:200', 'confirmed']]);
+        $request->validate(['token' => ['required', 'string'], 'email' => ['required', 'email'], 'password' => ['required', 'string', 'min:'.config('academiq.password_min'), 'max:200', 'confirmed']]);
 
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function ($user, $password) {
-                $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
+                $user->forceFill(['password' => $password, 'remember_token' => Str::random(60), 'must_change_password' => false])->save();
                 AuditLogger::log('auth.password_reset', 'user', (string) $user->getKey(), [], $user);
                 event(new PasswordReset($user));
             }

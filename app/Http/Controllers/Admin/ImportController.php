@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/** 1.1, 1.3, 1.4, 1.5: bulk import with preview, batch commit, result + error report, bulk revoke. */
 class ImportController extends Controller
 {
     public function index()
@@ -31,7 +30,6 @@ class ImportController extends Controller
         $request->validate(['file' => ['required', 'file', 'max:2048', 'extensions:csv,txt,xlsx']]);
         $res = $import->validate($import->parse($request->file('file')));
         $id = (string) Str::uuid();
-        // Staged encrypted for 30 min so commit never trusts browser-posted values; deleted on commit.
         Cache::put("import:$id", Crypt::encryptString(json_encode(['user' => (string) $request->user()->getKey(), 'valid' => $res['valid'], 'invalid' => $res['invalid']])), now()->addMinutes(30));
 
         return view('admin.import.preview', ['importId' => $id, 'preview' => $res['preview'], 'validCount' => count($res['valid']), 'invalidCount' => count($res['invalid'])]);
@@ -40,10 +38,13 @@ class ImportController extends Controller
     public function commit(Request $request, CredentialService $svc)
     {
         $d = $request->validate(['import_id' => ['required', 'uuid']]);
-        $enc = Cache::pull("import:{$d['import_id']}"); // atomic: a double submit finds nothing
+        if ($problem = $svc->signingProblem($request->user())) {
+            return redirect()->route('admin.import')->withErrors(['file' => $problem]);
+        }
+        $enc = Cache::pull("import:{$d['import_id']}");
         $staged = $enc ? json_decode(Crypt::decryptString($enc), true) : null;
         if (! $staged || $staged['user'] !== (string) $request->user()->getKey()) {
-            throw ValidationException::withMessages(['file' => 'This import expired or was already committed. Upload the file again.']);
+            return redirect()->route('admin.import')->withErrors(['file' => 'This import expired or was already committed. Upload the file again.']);
         }
         $batch = $svc->issueBatch($request->user(), $staged['valid'], $staged['invalid'], 'BATCH-'.Str::upper(Str::random(10)));
 
@@ -69,7 +70,6 @@ class ImportController extends Controller
         }, "errors-{$b->batch_id}.csv", ['Content-Type' => 'text/csv']);
     }
 
-    /** 1.5 bulk revoke: every active credential of each listed student. */
     public function revoke(Request $request, CredentialService $svc)
     {
         $d = $request->validate(['student_ids' => ['required', 'string', 'max:20000'], 'reason' => ['required', 'string', 'min:5', 'max:500']]);

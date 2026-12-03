@@ -15,7 +15,6 @@ use App\Services\Credentials\IssuerService;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
-/** Needs the claimset circuit built: sh zkp/build.sh claimset 1 */
 class TokenTest extends TestCase
 {
     private User $admin;
@@ -70,7 +69,6 @@ class TokenTest extends TestCase
         return $this->actingAs($this->student)->postJson('/student/tokens/prepare', $sel)->assertOk()->json();
     }
 
-    /** Stands in for the browser prover (same snarkjs call, same artifacts). */
     private function prove(array $instr, ?array $pkg = null): array
     {
         $pkg ??= $this->pkg;
@@ -103,8 +101,8 @@ class TokenTest extends TestCase
         $this->assertTrue($t->isUsable());
         $this->assertEqualsWithDelta(30, now()->diffInDays($t->expires_at), 1);
         $s = $t->public_signals;
-        $this->assertSame(['1', '1', '1', '1', '1', '0', '0'], array_slice($s, 0, 7)); // 3.52 clears 2.0..3.5
-        $this->assertSame(['1', '1', '0', '0', '0'], array_slice($s, 7, 5));            // year ok, institution ok, rest unselected/unrevealed
+        $this->assertSame(['1', '1', '1', '1', '1', '0', '0'], array_slice($s, 0, 7));
+        $this->assertSame(['1', '1', '0', '0', '0'], array_slice($s, 7, 5));
 
         $stored = json_encode(VerificationToken::all()->toArray()).json_encode(AuditLog::all()->toArray());
         foreach ([$this->pkg['salt'], 'R8', 'cgpa_x100', '3.52'] as $needle) {
@@ -127,7 +125,6 @@ class TokenTest extends TestCase
         $instr = $this->prepare($this->selection());
         $other = $this->prepare($this->selection(['year' => ['lo' => 2000, 'hi' => 2001]]));
         $proofOfOther = $this->prove($other);
-        // wrong claim: signals carry the other token's bind/year range
         $this->submit($instr, $proofOfOther)->assertStatus(422)->assertJson(['category' => 'input_mismatch']);
         $this->assertSame('pending', VerificationToken::where('token_id', $instr['token_id'])->first()->status);
     }
@@ -138,7 +135,7 @@ class TokenTest extends TestCase
         $p = $this->prove($instr);
         app(CredentialService::class)->revoke($this->admin, $this->cred->credential_id, 'Issued in error');
         $this->submit($instr, $p)->assertStatus(422)->assertJson(['category' => 'credential_not_current']);
-        $this->actingAs($this->student)->postJson('/student/tokens/prepare', $this->selection())->assertStatus(422); // cannot even prepare
+        $this->actingAs($this->student)->postJson('/student/tokens/prepare', $this->selection())->assertStatus(422);
     }
 
     public function test_pending_token_is_single_use(): void
@@ -160,7 +157,7 @@ class TokenTest extends TestCase
         $this->submit($instr, $p)->assertOk();
         $t = VerificationToken::first();
         $t->update(['expires_at' => now()->subMinute()]);
-        $this->assertFalse($t->fresh()->isUsable()); // expired
+        $this->assertFalse($t->fresh()->isUsable());
 
         $t->update(['expires_at' => now()->addDay()]);
         $this->actingAs($this->student)->post("/student/tokens/{$t->token_id}/revoke")->assertRedirect();
@@ -171,7 +168,7 @@ class TokenTest extends TestCase
 
     public function test_selection_validation(): void
     {
-        $this->actingAs($this->student)->postJson('/student/tokens/prepare', ['credential_id' => $this->cred->credential_id, 'expiry_days' => 30])->assertStatus(422); // nothing selected
+        $this->actingAs($this->student)->postJson('/student/tokens/prepare', ['credential_id' => $this->cred->credential_id, 'expiry_days' => 30])->assertStatus(422);
         $this->actingAs($this->student)->postJson('/student/tokens/prepare', $this->selection(['year' => ['lo' => 2026, 'hi' => 2020]]))->assertStatus(422);
         $this->actingAs($this->student)->postJson('/student/tokens/prepare', $this->selection(['institution' => ['code' => 99]]))->assertStatus(422);
         $this->actingAs($this->student)->postJson('/student/tokens/prepare', $this->selection(['expiry_days' => 9999]))->assertStatus(422);

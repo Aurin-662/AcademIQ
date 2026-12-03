@@ -3,7 +3,6 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\Schema;
 
-// Mongo indexes for claim tokens. NOT run automatically; run only on explicit instruction.
 return new class extends Migration
 {
     protected $connection = 'mongodb';

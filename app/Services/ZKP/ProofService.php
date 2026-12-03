@@ -14,20 +14,16 @@ use App\Models\VerificationRequest;
 use App\Services\AuditLogger;
 use App\Services\Notifier;
 use App\Services\Credentials\FieldEncoder;
+use App\Services\Verification\ClaimDescriber;
+use App\Services\Verification\TokenVerifier;
 use Throwable;
 
-/**
- * Processes 2.3 (receive proof + public inputs), 2.4 (verify), 2.5 (return result).
- * The backend only ever sees the Groth16 proof and public signals. Private inputs never arrive.
- * Public signal order: [commitment, Ax, Ay, request_id, claim_type, param]  (see zkp/circuits/credential.circom)
- */
 class ProofService
 {
     public const READY = 'pending';
 
     public function __construct(private Groth16Verifier $verifier) {}
 
-    /** Gateway-authorized instruction for the holder, or null if the request is not eligible for this student. */
     public function instruction(User $student, string $requestId): ?array
     {
         $req = $this->eligibleRequest($student, $requestId);
@@ -35,22 +31,45 @@ class ProofService
             return null;
         }
         $claim = $req->requested_checks['academic'];
-        $vk = VerificationKey::where('circuit_id', 'credential')->where('status', 'active')->orderByDesc('circuit_version')->first();
+        $circuit = $this->circuit($claim);
+        $vk = VerificationKey::where('circuit_id', $circuit)->where('status', 'active')->orderByDesc('circuit_version')->first();
         if (! $vk) {
             return null;
         }
         $v = (int) $vk->circuit_version;
-
-        return [
-            'request_id' => $req->request_id,
-            'request_id_field' => FieldEncoder::fromString($req->request_id),
-            'claim_type' => (int) $claim['claim_type'], 'param' => (int) $claim['param'],
-            'circuit_version' => $v,
-            'wasm_url' => asset("zkp/credential_v{$v}.wasm"), 'zkey_url' => asset("zkp/credential_v{$v}.zkey"),
+        $common = [
+            'request_id' => $req->request_id, 'circuit_version' => $v,
+            'wasm_url' => asset("zkp/{$circuit}_v{$v}.wasm"), 'zkey_url' => asset("zkp/{$circuit}_v{$v}.zkey"),
         ];
+
+        if (ClaimDescriber::isCombined($claim)) {
+            return $common + ['mode' => 'combined', 'public_inputs' => $this->combinedInputs($req->request_id, $claim),
+                'criteria' => $claim['criteria']];
+        }
+
+        return $common + ['mode' => 'single', 'request_id_field' => FieldEncoder::fromString($req->request_id),
+            'claim_type' => (int) $claim['claim_type'], 'param' => (int) $claim['param']];
     }
 
-    /** @return array{result:string, message:string, category?:string} result: TRUE | FALSE | REJECTED | ERROR */
+    private function circuit(array $claim): string
+    {
+        return ClaimDescriber::isCombined($claim) ? TokenService::CIRCUIT : 'credential';
+    }
+
+    private function combinedInputs(string $requestId, array $claim): array
+    {
+        $sel = [];
+        foreach ($claim['criteria'] as $c) {
+            $sel[$c['key']] = match ($c['key']) {
+                'cgpa' => ['mode' => 'threshold'],
+                'year' => ['lo' => $c['value'][0], 'hi' => $c['value'][1]],
+                default => ['code' => $c['value']],
+            };
+        }
+
+        return TokenService::publicInputs($sel, FieldEncoder::fromString($requestId));
+    }
+
     public function submit(User $student, array $p): array
     {
         $requestId = $p['request_id'];
@@ -60,7 +79,8 @@ class ProofService
         }
         $claim = $req->requested_checks['academic'];
 
-        $vk = VerificationKey::where('circuit_id', 'credential')->where('circuit_version', (int) $p['circuit_version'])->where('status', 'active')->first();
+        $combined = ClaimDescriber::isCombined($claim);
+        $vk = VerificationKey::where('circuit_id', $this->circuit($claim))->where('circuit_version', (int) $p['circuit_version'])->where('status', 'active')->first();
         if (! $vk) {
             return $this->reject($student, $requestId, 'unknown_circuit', 'Unsupported or retired circuit version.');
         }
@@ -69,14 +89,23 @@ class ProofService
             return $this->reject($student, $requestId, 'credential_not_registered', 'Credential not found for this applicant.');
         }
         $s = array_map('strval', $p['public_signals']);
-        $expected = [3 => FieldEncoder::fromString($requestId), 4 => (string) (int) $claim['claim_type'], 5 => (string) (int) $claim['param']];
+        if (count($s) !== ($combined ? 27 : 6)) {
+            return $this->reject($student, $requestId, 'request_binding_mismatch', 'Proof is not bound to this request or claim.');
+        }
+        if ($combined) {
+            $expected = [];
+            foreach ($this->combinedInputs($requestId, $claim) as $i => $val) {
+                $expected[TokenService::I_BIND + $i] = $val;
+            }
+        } else {
+            $expected = [3 => FieldEncoder::fromString($requestId), 4 => (string) (int) $claim['claim_type'], 5 => (string) (int) $claim['param']];
+        }
         foreach ($expected as $i => $val) {
             if ($s[$i] !== $val) {
                 return $this->reject($student, $requestId, 'request_binding_mismatch', 'Proof is not bound to this request or claim.');
             }
         }
 
-        // Single-use gate. Atomic: exactly one submission can move the request out of READY.
         $won = VerificationRequest::where('request_id', $requestId)->where('request_status', 'in_progress')->where('academic_state', self::READY)->update(['academic_state' => 'verifying']);
         if ($won !== 1) {
             return $this->reject($student, $requestId, 'duplicate_submission', 'A proof was already submitted for this request.');
@@ -85,51 +114,61 @@ class ProofService
         ProofSubmission::create(['request_id' => $requestId, 'credential_id' => $cred->credential_id, 'circuit_version' => (int) $vk->circuit_version, 'submitted_at' => now()]);
 
         try {
-            [$ok, $category] = $this->evaluate($cred, $vk, $p['proof'], $s);
+            [$ok, $category] = $this->evaluate($cred, $vk, $p['proof'], $s, $combined);
         } catch (Throwable $e) {
-            VerificationRequest::where('request_id', $requestId)->update(['academic_state' => self::READY]); // system error: allow retry
+            VerificationRequest::where('request_id', $requestId)->update(['academic_state' => self::READY]);
             AuditLogger::log('proof.error', 'verification_request', $requestId, [], $student);
             report($e);
 
             return ['result' => 'ERROR', 'message' => 'Verification could not be completed. Please try again.'];
         }
 
+        $breakdown = null;
+        if ($ok && $combined) {
+            $breakdown = TokenVerifier::evaluate($s, $claim['criteria']);
+            if (TokenVerifier::overall($breakdown) !== TokenVerifier::PASS) {
+                [$ok, $category] = [false, 'criteria_not_met'];
+            }
+        }
+
         $result = $ok ? 'TRUE' : 'FALSE';
         ProofResult::create(['request_id' => $requestId, 'credential_id' => $cred->credential_id, 'result' => $result, 'circuit_version' => (int) $vk->circuit_version, 'verification_timestamp' => now(), 'failure_category' => $category]);
-        VerificationRequest::where('request_id', $requestId)->update(['academic_state' => 'done', 'academic_result' => $result]);
+        VerificationRequest::where('request_id', $requestId)->update(['academic_state' => 'done', 'academic_result' => $result, 'academic_breakdown' => $breakdown]);
         app(\App\Services\Verification\RequestCollector::class)->refresh($requestId);
         AuditLogger::log($ok ? 'proof.verified' : 'proof.failed', 'verification_request', $requestId, ['result' => $result, 'category' => $category], $student);
         Notifier::send($req->employer_id, $ok ? 'proof_verified' : 'proof_failed', $ok ? 'Academic claim verified' : 'Academic claim not verified', 'Request '.$requestId, route('employer.requests.show', $requestId));
         Notifier::send((string) $student->getKey(), $ok ? 'proof_verified' : 'proof_failed', $ok ? 'Your proof was verified' : 'Your proof failed verification', 'Request '.$requestId, route('student.requests.show', $requestId));
 
-        return ['result' => $result, 'message' => $ok ? 'Claim verified.' : 'Verification failed.', 'category' => $category];
+        $message = $ok ? 'Claim verified.' : ($category === 'criteria_not_met' ? 'The proof is valid, but not every criterion is met.' : 'Verification failed.');
+
+        return ['result' => $result, 'message' => $message, 'category' => $category];
     }
 
-    /** @return array{0:bool,1:?string} */
-    private function evaluate(Credential $cred, VerificationKey $vk, array $proof, array $s): array
+    private function evaluate(Credential $cred, VerificationKey $vk, array $proof, array $s, bool $combined): array
     {
+        [$iCommit, $iAx, $iAy] = $combined ? [TokenService::I_COMMIT, TokenService::I_AX, TokenService::I_AY] : [0, 1, 2];
+        $commitment = $combined ? $cred->commitment_v2 : $cred->commitment;
         if ($cred->credential_status === 'revoked') {
             return [false, 'credential_revoked'];
         }
         if ($cred->credential_status !== 'active') {
             return [false, 'credential_inactive'];
         }
-        if ($s[0] !== $cred->commitment) {
-            return [false, 'commitment_not_current']; // superseded or unknown commitment
+        if (! $commitment || $s[$iCommit] !== $commitment) {
+            return [false, 'commitment_not_current'];
         }
         $issuer = AuthorizedIssuer::where('issuer_id', $cred->issuer_id)->first();
         $key = $issuer ? collect($issuer->keys)->firstWhere('key_id', $cred->issuer_key_id) : null;
         if (! $issuer || $issuer->authorization_status !== 'active' || ! $key || $key['status'] === 'revoked') {
             return [false, 'issuer_not_authorized'];
         }
-        if ($s[1] !== $key['ax'] || $s[2] !== $key['ay']) {
+        if ($s[$iAx] !== $key['ax'] || $s[$iAy] !== $key['ay']) {
             return [false, 'issuer_key_mismatch'];
         }
 
         return $this->verifier->verify($vk->verification_key, $proof, $s) ? [true, null] : [false, 'invalid_proof'];
     }
 
-    /** Request belongs to the student, consent approved and unexpired, gateway routed it for academic verification. */
     private function eligibleRequest(User $student, string $requestId): ?VerificationRequest
     {
         $ref = StudentProfile::where('user_id', (string) $student->getKey())->value('student_reference');

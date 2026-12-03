@@ -42,11 +42,11 @@ test('valid proofs verify for each claim type', async () => {
 
 test('unsatisfied claims cannot produce a proof', async () => {
   const c = credential();
-  await rejects(input(c, 1, 353)); // cgpa below threshold
-  await rejects(input(c, 2, 2)); // wrong programme
-  await rejects(input(c, 3, 2)); // wrong degree
-  await rejects(input(c, 4, 1)); // issuer-only requires param 0
-  await rejects(input(c, 5, 0)); // unknown claim type
+  await rejects(input(c, 1, 353));
+  await rejects(input(c, 2, 2));
+  await rejects(input(c, 3, 2));
+  await rejects(input(c, 4, 1));
+  await rejects(input(c, 5, 0));
 });
 
 test('signature by a different key is rejected', async () => {
@@ -56,7 +56,7 @@ test('signature by a different key is rejected', async () => {
 
 test('commitment must match private fields', async () => {
   const c = credential();
-  await rejects(input(c, 1, 300, { cgpa_x100: '400' })); // tampered private value
+  await rejects(input(c, 1, 300, { cgpa_x100: '400' }));
   await rejects(input(c, 1, 300, { salt: '1' }));
 });
 
