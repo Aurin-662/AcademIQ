@@ -11,8 +11,8 @@ enum Role: string
     case PreviousEmployer = 'previous_employer';
     case Referee = 'referee';
     case PoliceVerifier = 'police_verifier';
+    case DeskOperator = 'desk_operator';
 
-    /** Roles anyone may self-register as. */
     public static function selfRegistrable(): array
     {
         return [self::Student->value, self::Employer->value];
@@ -29,6 +29,7 @@ enum Role: string
             $this === self::Admin, $this === self::Issuer => route('admin.dashboard'),
             $this === self::Student => route('student.dashboard'),
             $this === self::Employer => route('employer.dashboard'),
+            $this === self::DeskOperator => route('desk.dashboard'),
             default => route('external.dashboard'),
         };
     }
@@ -43,6 +44,7 @@ enum Role: string
             self::PreviousEmployer => 'Previous Employer',
             self::Referee => 'Referee',
             self::PoliceVerifier => 'Police Verifier',
+            self::DeskOperator => 'Desk Operator',
         };
     }
 }

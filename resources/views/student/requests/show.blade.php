@@ -16,8 +16,8 @@
                 <span class="flex items-start gap-3">
                     @if($awaiting)<input class="mt-1" type="checkbox" name="scope[academic]" value="1" checked>@endif
                     <span><span class="font-semibold">Academic claim (zero-knowledge proof)</span><br>
-                    <span class="text-sm">{{ \App\Services\Verification\ClaimDescriber::academic($req->requested_checks['academic']) }}</span><br>
-                    <span class="text-xs text-muted">Shared: {{ \App\Services\Verification\ClaimDescriber::academicShared() }}</span></span>
+                    @foreach(\App\Services\Verification\ClaimDescriber::statements($req->requested_checks['academic']) as $s)<span class="block text-sm">{{ $s }}</span>@endforeach
+                    <span class="text-xs text-muted">Shared: {{ \App\Services\Verification\ClaimDescriber::academicShared($req->requested_checks['academic']) }}</span></span>
                 </span>
                 @if($consent && ! ($consent->approved_scope['academic'] ?? true))<span class="mt-2 block text-xs text-bad">Declined</span>@endif
             </label>

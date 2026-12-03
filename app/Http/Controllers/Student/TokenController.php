@@ -10,7 +10,6 @@ use App\Services\ZKP\TokenService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/** 2.2 to 2.6: claim selection, token generation (proof made in the browser), token management. */
 class TokenController extends Controller
 {
     public function index(Request $request)
@@ -41,7 +40,6 @@ class TokenController extends Controller
         return response()->json($svc->prepare($request->user(), $d));
     }
 
-    /** Receives ONLY the proof and public signals. */
     public function submit(Request $request, TokenService $svc)
     {
         $d = $request->validate([

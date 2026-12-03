@@ -11,7 +11,6 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-/** 3.1 to 3.6: open a token by id / link / QR, choose criteria, see PASS / FAIL / NOT PROVEN, print or save a report. */
 class VerifyController extends Controller
 {
     public function index()
@@ -19,7 +18,6 @@ class VerifyController extends Controller
         return view('employer.verify.index');
     }
 
-    /** Typed id, pasted link or decoded QR text all land here. */
     public function open(Request $request)
     {
         $d = $request->validate(['input' => ['required', 'string', 'max:500']]);
@@ -31,7 +29,6 @@ class VerifyController extends Controller
         return redirect()->route('employer.verify.show', $id);
     }
 
-    /** Criteria builder. Offers only what the token proves; never any hidden value. */
     public function show(string $tokenId)
     {
         $t = VerificationToken::where('token_id', $tokenId)->whereIn('status', ['active', 'revoked'])->first();
@@ -64,7 +61,6 @@ class VerifyController extends Controller
         return Pdf::loadView('employer.verify.report', ['log' => $log, 'pdf' => true])->setPaper('a4')->download("academiq-check-{$checkId}.pdf");
     }
 
-    /** Shared with bulk verification (Phase 4). */
     public static function rules(): array
     {
         return [

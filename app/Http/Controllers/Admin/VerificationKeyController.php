@@ -13,7 +13,6 @@ class VerificationKeyController extends Controller
         return view('admin.keys', ['keys' => VerificationKey::orderBy('circuit_id')->orderByDesc('circuit_version')->get()]);
     }
 
-    /** Retire or re-activate a circuit version. Proofs under a retired version are rejected. */
     public function toggle(VerificationKey $key)
     {
         $key->update(['status' => $key->status === 'active' ? 'retired' : 'active']);

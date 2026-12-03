@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\ConsentRecord;
 use App\Models\VerificationRequest;
 
-/** 5.3: request and consent log (metadata only; no credential or proof data exists in these records). */
 class RequestLogController extends Controller
 {
     public function index()

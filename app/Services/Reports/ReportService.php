@@ -9,21 +9,16 @@ use App\Models\VerificationRequest;
 use App\Services\AuditLogger;
 use App\Services\Notifier;
 use App\Services\Verification\ClaimDescriber;
+use App\Services\Verification\TokenVerifier;
 use App\Services\Verification\GatewayService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
-/**
- * Process 5.1 (collect) + 5.2 (generate). The report carries OUTCOMES ONLY.
- * It never contains credential contents, issuer signature, salt, proofs, witnesses, participant remarks,
- * police case references, or results of checks the applicant did not consent to.
- */
 class ReportService
 {
-    private const DISK = 'local'; // storage/app/private, never web-served
+    private const DISK = 'local';
 
-    /** Idempotent: one report per request. */
     public function generate(string $requestId): ?VerificationReport
     {
         if ($existing = VerificationReport::where('request_id', $requestId)->first()) {
@@ -56,7 +51,6 @@ class ReportService
         return $report;
     }
 
-    /** Rendered HTML of the report body (also used by tests to assert content). */
     public function collect(VerificationRequest $req): array
     {
         $consent = ConsentRecord::where('request_id', $req->request_id)->first();
@@ -69,6 +63,12 @@ class ReportService
             if (empty($scope['academic'])) {
                 $outcomes[] = ['check' => $label, 'type' => 'Academic', 'result' => 'Not consented by applicant'];
                 $judgements[] = 'incomplete';
+            } elseif ($req->academic_state === 'done' && $req->academic_breakdown) {
+                foreach ($req->academic_breakdown as $c) {
+                    $ok = $c['result'] === TokenVerifier::PASS;
+                    $outcomes[] = ['check' => $c['label'], 'type' => 'Academic', 'result' => $ok ? 'Verified (zero-knowledge proof)' : 'Not met (zero-knowledge proof)'];
+                    $judgements[] = $ok ? 'positive' : 'negative';
+                }
             } elseif ($req->academic_state === 'done') {
                 $ok = $req->academic_result === 'TRUE';
                 $outcomes[] = ['check' => $label, 'type' => 'Academic', 'result' => $ok ? 'Verified (zero-knowledge proof)' : 'Not verified'];
@@ -100,7 +100,6 @@ class ReportService
         ];
     }
 
-    /** @return array{0:string,1:string} [label, positive|negative|incomplete] */
     private function background(string $type, ?BackgroundVerification $task): array
     {
         if (! $task) {
@@ -123,13 +122,11 @@ class ReportService
         };
     }
 
-    /** Authenticity code: HMAC over the report's outcome content, keyed with the server secret. */
     public function authCode(string $reportId, string $requestId, array $outcomes, string $overall): string
     {
         return strtoupper(substr(hash_hmac('sha256', json_encode([$reportId, $requestId, $outcomes, $overall]), config('app.key')), 0, 16));
     }
 
-    /** Public authenticity check: confirms a report id + code pair exists. Returns minimal facts only. */
     public function verifyCode(string $reportId, string $code): ?VerificationReport
     {
         $r = VerificationReport::where('report_id', $reportId)->first();
@@ -137,7 +134,6 @@ class ReportService
         return $r && hash_equals((string) $r->auth_code, strtoupper(trim($code))) ? $r : null;
     }
 
-    /** Returns file bytes only if the stored hash still matches (tamper check). */
     public function bytes(VerificationReport $report): ?string
     {
         $disk = Storage::disk(self::DISK);

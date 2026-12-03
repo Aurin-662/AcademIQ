@@ -1,5 +1,3 @@
-// Server-side crypto helper. Reads one JSON command from stdin, writes one JSON result to stdout.
-// Ops: keygen | pubkey | commit | sign | verify | seal | batch (runs many ops in one process: {cmds:[...]} -> {results:[...]})
 import { buildEddsa, buildPoseidon } from 'circomlibjs';
 import { randomBytes, webcrypto } from 'node:crypto';
 
@@ -32,7 +30,6 @@ const ops = {
     const sig = { R8: R8.map((x) => F.e(BigInt(x))), S: BigInt(S) };
     return { valid: eddsa.verifyPoseidon(F.e(BigInt(msg)), sig, pub.map((x) => F.e(BigInt(x)))) };
   },
-  // ECIES to the wallet's P-256 ECDH public key: ephemeral ECDH -> HKDF-SHA256 -> AES-256-GCM.
   async seal({ recipient_pub_b64, plaintext }) {
     const rpub = await subtle.importKey('raw', unb64(recipient_pub_b64), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
     const eph = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);

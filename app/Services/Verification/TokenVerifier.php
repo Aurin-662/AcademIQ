@@ -13,18 +13,11 @@ use App\Services\AuditLogger;
 use App\Services\ZKP\Groth16Verifier;
 use App\Services\ZKP\TokenService;
 
-/**
- * Phase 3: verifier-side check of a claim-set token against selectable criteria.
- * check() runs, in order: token usable (exists, active, unexpired) -> credential current (not revoked/superseded)
- * -> issuer key valid -> Groth16 verify of the stored proof -> criteria evaluated on the verified public flags.
- * Every call writes a TokenUsageLog row (outcomes only) and an audit log entry. Hidden values are never available here.
- */
 class TokenVerifier
 {
     public const PASS = 'PASS', FAIL = 'FAIL', NOT_PROVEN = 'NOT PROVEN';
     public const TOKEN_RE = '/ACQ(?:-[0-9A-Z]{4}){4}/';
 
-    // publicSignals indexes (zkp/circuits/claimset.circom)
     private const S = ['cgpa' => 16, 'year' => 17, 'institution' => 18, 'degree' => 19, 'department' => 20];
     private const FLAG = ['year' => 7, 'institution' => 8, 'degree' => 9, 'department' => 10];
     private const EXPECTED = ['institution' => 24, 'degree' => 25, 'department' => 26];
@@ -32,17 +25,11 @@ class TokenVerifier
 
     public function __construct(private Groth16Verifier $verifier) {}
 
-    /** Pulls a token id out of typed text, a pasted link, or a decoded QR payload. */
     public static function extract(string $text): ?string
     {
         return preg_match(self::TOKEN_RE, strtoupper($text), $m) ? $m[0] : null;
     }
 
-    /**
-     * Normalised criteria list from raw form values. Each criterion is optional; at least one is required by callers.
-     * @param array $in cgpa_min, year_from, year_to, institution, degree, department
-     * @return array<int,array{key:string,label:string,value:mixed}>
-     */
     public static function criteria(array $in): array
     {
         $c = [];
@@ -65,11 +52,6 @@ class TokenVerifier
         return $c;
     }
 
-    /**
-     * Pure evaluation of criteria against the 27 verified public signals.
-     * PASS/FAIL only when the proven flags settle the question; otherwise NOT PROVEN.
-     * @return array<int,array{key:string,label:string,result:string}>
-     */
     public static function evaluate(array $s, array $criteria): array
     {
         $s = array_map('strval', $s);
@@ -81,7 +63,6 @@ class TokenVerifier
         return $out;
     }
 
-    /** Combine with AND: any FAIL -> FAIL, all PASS -> PASS, otherwise NOT PROVEN. */
     public static function overall(array $results): string
     {
         $r = array_column($results, 'result');
@@ -95,7 +76,7 @@ class TokenVerifier
     private static function one(array $s, string $key, mixed $v): string
     {
         if ($s[self::S[$key]] !== '1') {
-            return self::NOT_PROVEN; // holder did not include this claim
+            return self::NOT_PROVEN;
         }
         switch ($key) {
             case 'cgpa':
@@ -106,7 +87,7 @@ class TokenVerifier
 
                 return $i === false ? self::NOT_PROVEN : ($s[$i] === '1' ? self::PASS : self::FAIL);
 
-            case 'year': // proven: year in [lo,hi] when flag=1, outside it when flag=0. Criterion: year in [a,b].
+            case 'year':
                 [$a, $b] = $v;
                 $lo = (int) $s[self::YEAR_LO];
                 $hi = (int) $s[self::YEAR_HI];
@@ -116,7 +97,7 @@ class TokenVerifier
 
                 return $lo <= $a && $hi >= $b ? self::FAIL : self::NOT_PROVEN;
 
-            default: // equality claims: proven "value == expected" (flag=1) or "!= expected" (flag=0)
+            default:
                 $expected = (int) $s[self::EXPECTED[$key]];
                 $flag = $s[self::FLAG[$key]] === '1';
                 if ($expected === $v) {
@@ -127,10 +108,6 @@ class TokenVerifier
         }
     }
 
-    /**
-     * Full check + audit. $meta may carry batch_id (Phase 4).
-     * @return array{valid:bool,reason:?string,results:array,overall:string,claims:array,check_id:string}
-     */
     public function check(User $verifier, string $tokenId, array $criteria, array $meta = []): array
     {
         $r = $this->run($tokenId, $criteria);
@@ -146,7 +123,6 @@ class TokenVerifier
         return $r + ['check_id' => (string) $log->getKey()];
     }
 
-    /** @return array{valid:bool,reason:?string,results:array,overall:string,claims:array,revealed_cgpa?:?float} */
     private function run(string $tokenId, array $criteria): array
     {
         $bad = fn (string $reason, array $claims = []) => ['valid' => false, 'reason' => $reason, 'results' => [], 'overall' => 'INVALID', 'claims' => $claims];
@@ -184,7 +160,6 @@ class TokenVerifier
             'revealed_cgpa' => $s[self::REVEAL] === '1' && $s[self::S['cgpa']] === '1' ? (int) $s[self::REVEALED] / 100 : null];
     }
 
-    /** Human text for an invalid reason. */
     public static function reasonText(?string $reason): string
     {
         return match ($reason) {

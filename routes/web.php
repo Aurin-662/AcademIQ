@@ -21,6 +21,13 @@ use App\Http\Controllers\Student\TokenController;
 use App\Http\Controllers\Student\WalletController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Auth\AccountPasswordController;
+use App\Http\Controllers\Issuer\BiometricEnrolmentController;
+use App\Http\Controllers\Desk\IdentityDeskController;
+use App\Http\Controllers\Desk\IdentityDemoController;
+use App\Http\Controllers\Employer\IdentityController;
+use App\Http\Controllers\Admin\IdentityReviewController;
+use App\Http\Controllers\Student\BiometricController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\PublicController;
 use Illuminate\Support\Facades\Route;
@@ -31,24 +38,25 @@ Route::view('/how-it-works', 'pages.how-it-works')->name('how-it-works');
 Route::view('/privacy', 'pages.privacy')->name('privacy');
 Route::view('/students', 'pages.students')->name('students');
 Route::view('/employers', 'pages.employers')->name('employers');
-Route::view('/issuers', 'pages.issuers')->name('issuers');
 Route::view('/contact', 'pages.contact')->name('contact');
 Route::view('/verify-report', 'pages.verify-report')->name('report.verify.form');
-Route::post('/verify-report', [ReportVerifyController::class, 'check'])->middleware('throttle:10,1')->name('report.verify');
-Route::post('/contact', [PublicController::class, 'contact'])->middleware('throttle:5,1')->name('contact.send');
+Route::post('/verify-report', [ReportVerifyController::class, 'check'])->middleware('throttle:10,1,report-check')->name('report.verify');
+Route::post('/contact', [PublicController::class, 'contact'])->middleware('throttle:5,1,contact')->name('contact.send');
 
 Route::middleware('guest')->group(function () {
     Route::view('/login', 'auth.login')->name('login');
-    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:20,1');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:20,1,login');
     Route::view('/register', 'auth.register')->name('register');
-    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1,register');
     Route::view('/forgot-password', 'auth.forgot')->name('password.request');
-    Route::post('/forgot-password', [PasswordController::class, 'email'])->middleware('throttle:5,1')->name('password.email');
+    Route::post('/forgot-password', [PasswordController::class, 'email'])->middleware('throttle:5,1,password-email')->name('password.email');
     Route::get('/reset-password/{token}', fn (string $token) => view('auth.reset', ['token' => $token, 'email' => request('email')]))->name('password.reset');
-    Route::post('/reset-password', [PasswordController::class, 'update'])->middleware('throttle:5,1')->name('password.update');
+    Route::post('/reset-password', [PasswordController::class, 'update'])->middleware('throttle:5,1,password-reset')->name('password.update');
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'password.guard'])->group(function () {
+    Route::get('/account/password', [AccountPasswordController::class, 'edit'])->name('account.password');
+    Route::post('/account/password', [AccountPasswordController::class, 'update'])->middleware('throttle:6,1,account-password')->name('account.password.update');
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::get('/dashboard', [DashboardController::class, 'home'])->name('dashboard');
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications');
@@ -58,6 +66,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [DashboardController::class, 'admin'])->name('dashboard');
         Route::get('/students', [StudentController::class, 'index'])->name('students');
         Route::get('/students/{ref}/lookup', [StudentController::class, 'lookup'])->where('ref', '[A-Za-z0-9\-_]+')->middleware('throttle:60,1')->name('students.lookup');
+        Route::post('/students', [StudentController::class, 'store'])->middleware('throttle:30,1,student-create')->name('students.store');
+        Route::post('/students/{ref}/confirm', [StudentController::class, 'confirm'])->where('ref', '[A-Za-z0-9\-_]+')->name('students.confirm');
+        Route::post('/students/{user}/record', [StudentController::class, 'attach'])->name('students.attach');
         Route::get('/import', [ImportController::class, 'index'])->name('import');
         Route::get('/import/template', [ImportController::class, 'template'])->name('import.template');
         Route::post('/import/preview', [ImportController::class, 'preview'])->middleware('throttle:10,1')->name('import.preview');
@@ -82,15 +93,39 @@ Route::middleware('auth')->group(function () {
             Route::get('/users', [UserController::class, 'index'])->name('users');
             Route::post('/users', [UserController::class, 'store'])->name('users.store');
             Route::post('/users/{user}/toggle', [UserController::class, 'toggle'])->name('users.toggle');
+            Route::post('/users/{user}/password', [UserController::class, 'resetPassword'])->middleware('throttle:20,1,admin-password')->name('users.password');
             Route::get('/audit', [AuditLogController::class, 'index'])->name('audit');
             Route::get('/requests', [RequestLogController::class, 'index'])->name('requests');
+            Route::get('/identity-checks', [IdentityReviewController::class, 'index'])->name('identity');
+            Route::post('/identity-checks/{checkId}', [IdentityReviewController::class, 'review'])->where('checkId', 'IDC-[A-Z0-9]{10}')->name('identity.review');
         });
+    });
+    Route::prefix('issuer/biometrics')->name('issuer.biometrics.')->middleware('role:issuer')->group(function () {
+        Route::get('/', [BiometricEnrolmentController::class, 'index'])->name('index');
+        Route::get('/{ref}', [BiometricEnrolmentController::class, 'create'])->where('ref', '[A-Za-z0-9\-_]+')->name('create');
+        Route::post('/{ref}', [BiometricEnrolmentController::class, 'store'])->where('ref', '[A-Za-z0-9\-_]+')->middleware('throttle:20,1')->name('store');
+    });
+    Route::prefix('student/biometrics')->name('student.biometrics.')->middleware('role:student')->group(function () {
+        Route::get('/', [BiometricController::class, 'show'])->name('index');
+        Route::delete('/', [BiometricController::class, 'destroy'])->middleware('throttle:10,1')->name('destroy');
+    });
+    Route::prefix('desk')->name('desk.')->middleware('role:desk_operator')->group(function () {
+        Route::get('/', [IdentityDeskController::class, 'index'])->name('dashboard');
+        Route::get('/checks/{checkId}', [IdentityDeskController::class, 'show'])->where('checkId', 'IDC-[A-Z0-9]{10}')->name('check');
+        Route::post('/checks/{checkId}', [IdentityDeskController::class, 'attempt'])->where('checkId', 'IDC-[A-Z0-9]{10}')->middleware('throttle:30,1')->name('attempt');
+    });
+    Route::prefix('identity-demo')->name('identity-demo.')->middleware('role:issuer,desk_operator')->group(function () {
+        Route::get('/', [IdentityDemoController::class, 'index'])->name('index');
+        Route::post('/', [IdentityDemoController::class, 'run'])->middleware('throttle:20,1,identity-demo-run')->name('run');
+        Route::get('/image/{modality}/{person}/{position}/{sample}', [IdentityDemoController::class, 'image'])
+            ->where(['modality' => 'fingerprint|iris', 'person' => '[A-Za-z0-9][A-Za-z0-9_-]{0,63}', 'position' => '[a-z_]{1,20}', 'sample' => '[A-Za-z0-9][A-Za-z0-9-]{0,63}'])
+            ->middleware('throttle:240,1,identity-demo-image')->name('image');
     });
     Route::get('/student', [DashboardController::class, 'student'])->middleware('role:student')->name('student.dashboard');
     Route::prefix('student/wallet')->name('student.wallet.')->middleware('role:student')->group(function () {
         Route::get('/', [WalletController::class, 'index'])->name('index');
         Route::get('/key', [WalletController::class, 'key'])->name('key');
-        Route::post('/key', [WalletController::class, 'setKey'])->name('key.set');
+        Route::post('/key', [WalletController::class, 'setKey'])->middleware('throttle:10,1,wallet-key')->name('key.set');
         Route::get('/deliveries', [WalletController::class, 'deliveries'])->name('deliveries');
         Route::post('/deliveries/{id}/ack', [WalletController::class, 'ack'])->name('ack');
         Route::get('/credentials', [WalletController::class, 'credentials'])->name('credentials');
@@ -100,7 +135,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/student/verify/{requestId}/instruction', [ProofController::class, 'instruction'])->name('student.proof.instruction');
         Route::post('/student/proofs', [ProofController::class, 'submit'])->middleware('throttle:20,1')->name('student.proof.submit');
     });
-    // Target of the QR code / shared link. Guests are sent to login and back (auth middleware); only verifiers may proceed.
     Route::get('/v/{tokenId}', fn (string $tokenId) => redirect()->route('employer.verify.show', $tokenId))->where('tokenId', 'ACQ(-[0-9A-Z]{4}){4}')->middleware('role:employer')->name('verify.link');
     Route::prefix('student/tokens')->name('student.tokens.')->middleware('role:student')->group(function () {
         Route::get('/', [TokenController::class, 'index'])->name('index');
@@ -130,6 +164,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/verify/{tokenId}', [VerifyController::class, 'show'])->where('tokenId', 'ACQ(-[0-9A-Z]{4}){4}')->middleware('throttle:60,1')->name('verify.show');
         Route::post('/verify/{tokenId}', [VerifyController::class, 'check'])->where('tokenId', 'ACQ(-[0-9A-Z]{4}){4}')->middleware('throttle:60,1')->name('verify.check');
         Route::get('/reports/{reportId}', [ReportController::class, 'download'])->middleware('throttle:30,1')->name('reports.download');
+        Route::get('/identity-checks', [IdentityController::class, 'index'])->name('identity.index');
+        Route::post('/identity-checks', [IdentityController::class, 'store'])->middleware('throttle:20,1')->name('identity.store');
+        Route::get('/identity-checks/{checkId}', [IdentityController::class, 'show'])->where('checkId', 'IDC-[A-Z0-9]{10}')->name('identity.show');
     });
     Route::prefix('student/requests')->name('student.requests.')->middleware('role:student')->group(function () {
         Route::get('/', [ConsentController::class, 'index'])->name('index');

@@ -18,10 +18,6 @@ use App\Services\Verification\TokenVerifier;
 use App\Services\ZKP\Groth16Verifier;
 use Tests\TestCase;
 
-/**
- * Verifier checks. The Groth16 step is mocked here (real proofs are covered by TokenTest and the circuit tests);
- * everything else (token/credential/issuer gating, criteria logic, logging, access control) runs for real.
- */
 class VerifyTest extends TestCase
 {
     private User $admin;
@@ -60,7 +56,6 @@ class VerifyTest extends TestCase
         $this->mock(Groth16Verifier::class, fn ($m) => $m->shouldReceive('verify')->andReturn($ok));
     }
 
-    /** Public signals for: cgpa ladder up to 3.5 true, year range 2024..2026 true, institution == 1 true; degree/department/reveal not selected. */
     private function signals(array $o = []): array
     {
         $s = array_fill(0, 27, '0');
@@ -92,27 +87,23 @@ class VerifyTest extends TestCase
         return TokenUsageLog::orderByDesc('created_at')->firstOrFail();
     }
 
-    // ---- criteria logic (pure) ----
-
     public function test_evaluate_matrix(): void
     {
         $eval = fn (array $form, array $s = null) => array_column(TokenVerifier::evaluate($s ?? $this->signals(), TokenVerifier::criteria($form)), 'result', 'key');
 
         $this->assertSame(['cgpa' => 'PASS'], $eval(['cgpa_min' => '3.50']));
         $this->assertSame(['cgpa' => 'FAIL'], $eval(['cgpa_min' => '3.75']));
-        $this->assertSame(['cgpa' => 'NOT PROVEN'], $eval(['cgpa_min' => '3.00'], ['16' => '0'] + $this->signals())); // claim not in token
+        $this->assertSame(['cgpa' => 'NOT PROVEN'], $eval(['cgpa_min' => '3.00'], ['16' => '0'] + $this->signals()));
 
-        // revealed value beats the ladder: exact 3.52
         $rev = ['21' => '1', '11' => '352'] + $this->signals();
         $this->assertSame(['cgpa' => 'PASS'], $eval(['cgpa_min' => '3.50'], $rev));
         $this->assertSame(['cgpa' => 'FAIL'], $eval(['cgpa_min' => '3.75'], $rev));
 
-        // year proven in [2024,2026]
-        $this->assertSame('PASS', $eval(['year_from' => 2024])['year']);              // year >= 2024
+        $this->assertSame('PASS', $eval(['year_from' => 2024])['year']);
         $this->assertSame('PASS', $eval(['year_from' => 2020, 'year_to' => 2026])['year']);
-        $this->assertSame('FAIL', $eval(['year_from' => 2010, 'year_to' => 2020])['year']);   // disjoint
-        $this->assertSame('NOT PROVEN', $eval(['year_from' => 2025, 'year_to' => 2025])['year']); // partial overlap
-        $off = ['7' => '0'] + $this->signals(); // proven NOT in [2024,2026]
+        $this->assertSame('FAIL', $eval(['year_from' => 2010, 'year_to' => 2020])['year']);
+        $this->assertSame('NOT PROVEN', $eval(['year_from' => 2025, 'year_to' => 2025])['year']);
+        $off = ['7' => '0'] + $this->signals();
         $this->assertSame('FAIL', $eval(['year_from' => 2024, 'year_to' => 2026], $off)['year']);
     }
 
@@ -121,11 +112,10 @@ class VerifyTest extends TestCase
         $eval = fn (array $form, array $s = null) => TokenVerifier::evaluate($s ?? $this->signals(), TokenVerifier::criteria($form));
         $r = array_column($eval(['institution' => 1]), 'result', 'key');
         $this->assertSame('PASS', $r['institution']);
-        $this->assertSame('NOT PROVEN', array_column($eval(['degree' => 1]), 'result', 'key')['degree']);   // not selected in token
-        // token proves "institution == 1": asking for 99 is impossible but only FAIL if the flag says equal
-        $other = ['24' => '2'] + $this->signals();                                                          // proven institution == 2
+        $this->assertSame('NOT PROVEN', array_column($eval(['degree' => 1]), 'result', 'key')['degree']);
+        $other = ['24' => '2'] + $this->signals();
         $this->assertSame('FAIL', array_column($eval(['institution' => 1], $other), 'result', 'key')['institution']);
-        $neq = ['8' => '0', '24' => '2'] + $this->signals();                                                // proven institution != 2
+        $neq = ['8' => '0', '24' => '2'] + $this->signals();
         $this->assertSame('NOT PROVEN', array_column($eval(['institution' => 1], $neq), 'result', 'key')['institution']);
 
         $this->assertSame('PASS', TokenVerifier::overall([['result' => 'PASS'], ['result' => 'PASS']]));
@@ -141,8 +131,6 @@ class VerifyTest extends TestCase
         $this->assertNull(TokenVerifier::extract('ACQ-1234'));
         $this->assertNull(TokenVerifier::extract('hello'));
     }
-
-    // ---- full check flow ----
 
     public function test_acceptance_case_pass_fail_per_criterion_without_cgpa(): void
     {
@@ -160,7 +148,7 @@ class VerifyTest extends TestCase
         $this->check(['cgpa_min' => '3.75', 'institution' => 1]);
         $this->assertSame('FAIL', $this->lastLog()->overall);
         $this->check(['degree' => 1, 'institution' => 1]);
-        $this->assertSame('NOT PROVEN', $this->lastLog()->overall); // wrong claim: token has no degree flag
+        $this->assertSame('NOT PROVEN', $this->lastLog()->overall);
 
         $this->assertSame(3, TokenUsageLog::count());
         $this->assertSame(3, AuditLog::where('action', 'token.verified')->count());

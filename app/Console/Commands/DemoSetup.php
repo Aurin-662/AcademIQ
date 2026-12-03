@@ -7,12 +7,12 @@ use App\Models\EmployerProfile;
 use App\Models\StudentProfile;
 use App\Models\StudentReference;
 use App\Models\User;
+use App\Services\Credentials\IssuerKeyStore;
 use App\Services\Credentials\IssuerService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 
-/** Fictional demo accounts only. Refuses to run outside local/testing. */
 class DemoSetup extends Command
 {
     protected $signature = 'academiq:demo {--fresh : Wipe ALL application data (collections, issuer keys, reports) first} {--force : Skip the --fresh confirmation}';
@@ -20,7 +20,7 @@ class DemoSetup extends Command
 
     public const PASSWORD = 'demo-password-123';
 
-    public function handle(IssuerService $issuers): int
+    public function handle(IssuerService $issuers, IssuerKeyStore $keys): int
     {
         if (! app()->environment('local', 'testing')) {
             $this->error('Demo data is only allowed when APP_ENV is local or testing.');
@@ -44,6 +44,7 @@ class DemoSetup extends Command
             ['police@demo.academiq.test', 'Demo Police Verifier (DEMO, not official)', 'police_verifier'],
             ['referee@demo.academiq.test', 'Demo Referee (DEMO)', 'referee'],
             ['previous@demo.academiq.test', 'Demo Previous Employer (DEMO)', 'previous_employer'],
+            ['desk@demo.academiq.test', 'Demo Desk Operator (DEMO)', 'desk_operator'],
             ['student1@demo.academiq.test', 'Demo Student One', 'student'],
             ['student2@demo.academiq.test', 'Demo Student Two', 'student'],
         ];
@@ -58,8 +59,12 @@ class DemoSetup extends Command
         }
 
         foreach (['admin@demo.academiq.test' => ['Demo Registrar (DEMO)', 'Registrar'], 'issuer@demo.academiq.test' => ['Demo Issuer (DEMO)', 'Controller of Examinations']] as $email => [$name, $title]) {
-            if (! AuthorizedIssuer::where('user_id', (string) $users[$email]->getKey())->exists()) {
+            $existing = AuthorizedIssuer::where('user_id', (string) $users[$email]->getKey())->first();
+            if (! $existing) {
                 $issuers->authorize($users[$email], $name, $title);
+            } elseif (! $keys->available($existing->current_key_id)) {
+                $issuers->rotate($existing);
+                $this->warn("Signing key of {$email} could not be read; a new one was created.");
             }
         }
         $emp = $users['employer@demo.academiq.test'];
@@ -70,6 +75,7 @@ class DemoSetup extends Command
             StudentReference::firstOrCreate(['student_reference' => $ref], ['user_id' => $id, 'account_status' => 'active', 'wallet_public_key' => null]);
         }
         $this->callSilent('zkp:register', ['circuit' => 'credential', 'version' => 1]);
+        $this->callSilent('zkp:register', ['circuit' => 'claimset', 'version' => 1]);
 
         $this->table(['Role', 'Email', 'Reference'], collect($people)->map(fn ($p) => [$p[2], $p[0], $p[2] === 'student' ? ($p[0] === 'student1@demo.academiq.test' ? 'KUET-DEMO-001' : 'KUET-DEMO-002') : ''])->all());
         $this->info('Password for every demo account: '.self::PASSWORD.'  (fictional demo data only)');

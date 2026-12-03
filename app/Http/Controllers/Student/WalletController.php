@@ -8,6 +8,8 @@ use App\Models\CredentialDelivery;
 use App\Models\AuthorizedIssuer;
 use App\Models\StudentProfile;
 use App\Models\StudentReference;
+use App\Models\User;
+use App\Services\Notifier;
 use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -26,7 +28,6 @@ class WalletController extends Controller
         return view('student.wallet', ['ref' => $this->ref($request)]);
     }
 
-    /** Registers the wallet public (ECDH P-256) key. The private key never leaves the browser. */
     public function setKey(Request $request)
     {
         $d = $request->validate(['public_key_b64' => ['required', 'string', 'max:200', 'regex:/^[A-Za-z0-9+\/=]+$/'], 'replace' => ['nullable', 'boolean']]);
@@ -37,13 +38,37 @@ class WalletController extends Controller
         if (strlen(base64_decode($d['public_key_b64'], true) ?: '') !== 65) {
             return response()->json(['message' => 'Invalid public key.'], 422);
         }
-        if ($ref->wallet_public_key) {
-            CredentialDelivery::where('student_reference', $ref->student_reference)->whereNull('delivered_at')->delete(); // sealed to the old key
+        $replacing = (bool) $ref->wallet_public_key;
+        if ($replacing) {
+            $request->validate(['password' => ['required', 'string', 'max:200', 'current_password']], [
+                'password.required' => 'Enter your account password to replace the wallet key.',
+                'password.current_password' => 'Your account password is not correct.',
+            ]);
+            CredentialDelivery::where('student_reference', $ref->student_reference)->whereNull('delivered_at')->delete();
         }
         $ref->update(['wallet_public_key' => $d['public_key_b64']]);
-        AuditLogger::log('wallet.key_registered', 'student_reference', $ref->student_reference, ['replaced' => $request->boolean('replace')]);
+        $waiting = $replacing ? $this->requestReissue($ref) : 0;
+        AuditLogger::log('wallet.key_registered', 'student_reference', $ref->student_reference, ['replaced' => $replacing, 'reissue_requested' => $waiting]);
 
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'reissue_requested' => $waiting]);
+    }
+
+    private function requestReissue(StudentReference $ref): int
+    {
+        $active = Credential::where('student_reference', $ref->student_reference)->where('credential_status', 'active');
+        $count = (clone $active)->count();
+        if ($count === 0) {
+            return 0;
+        }
+        $active->update(['reissue_requested_at' => now()]);
+        foreach (User::whereIn('role', ['admin', 'issuer'])->where('is_active', true)->get() as $staff) {
+            Notifier::send((string) $staff->getKey(), 'reissue_requested', 'Re-issue needed: roll '.$ref->student_reference,
+                'The student replaced their wallet key. Check who is asking, then issue a new version of '.$count.' credential(s).', route('admin.credentials'));
+        }
+        Notifier::send($ref->user_id, 'wallet_replaced', 'Your wallet key was replaced',
+            'KUET was asked to re-issue '.$count.' credential(s). If you did not do this, change your password and tell KUET.', route('student.wallet.index'));
+
+        return $count;
     }
 
     public function key(Request $request)
@@ -51,7 +76,6 @@ class WalletController extends Controller
         return response()->json(['public_key_b64' => $this->ref($request)->wallet_public_key]);
     }
 
-    /** Sealed envelopes the server cannot read. */
     public function deliveries(Request $request)
     {
         return response()->json(CredentialDelivery::where('student_reference', $this->ref($request)->student_reference)->whereNull('delivered_at')->get()
@@ -61,13 +85,12 @@ class WalletController extends Controller
     public function ack(Request $request, string $id)
     {
         $d = CredentialDelivery::where('student_reference', $this->ref($request)->student_reference)->findOrFail($id);
-        $d->delete(); // ciphertext removed once the wallet has stored the package
+        $d->delete();
         AuditLogger::log('wallet.package_received', 'credential', $d->credential_id, ['version' => $d->version]);
 
         return response()->json(['ok' => true]);
     }
 
-    /** Public D1 metadata for the student's own credentials. */
     public function credentials(Request $request)
     {
         $ref = $this->ref($request);
@@ -87,7 +110,7 @@ class WalletController extends Controller
     {
         $issuer = AuthorizedIssuer::where('issuer_id', $c->issuer_id)->first();
 
-        return ['credential_id' => $c->credential_id, 'status' => $c->credential_status, 'version' => $c->current_version, 'issue_date' => $c->issue_date, 'commitment' => $c->commitment,
+        return ['credential_id' => $c->credential_id, 'status' => $c->credential_status, 'version' => $c->current_version, 'issue_date' => $c->issue_date, 'commitment' => $c->commitment, 'needs_reissue' => $c->needsReissue(),
             'issuer' => $issuer ? $issuer->name.' ('.$issuer->designation.')' : $c->issuer_id, 'revoked_at' => $c->revoked_at?->toIso8601String(), 'revocation_reason' => $c->revocation_reason];
     }
 }

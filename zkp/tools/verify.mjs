@@ -1,4 +1,3 @@
-// Server-side Groth16 verification. stdin: {vkey, proof, publicSignals}; stdout: {valid}. Everything stays in memory.
 import * as snarkjs from 'snarkjs';
 
 let s = '';
@@ -8,6 +7,6 @@ let valid = false;
 try {
   valid = await snarkjs.groth16.verify(vkey, publicSignals, proof);
 } catch {
-  valid = false; // malformed proof or signals
+  valid = false;
 }
 process.stdout.write(JSON.stringify({ valid }), () => process.exit(0));

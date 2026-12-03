@@ -15,22 +15,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/**
- * Processes 1.1, 1.3, 1.4, 1.5.
- * D1 holds commitment + status only; the private package is sealed to the student wallet key and kept
- * server-side only as ciphertext until the wallet acknowledges it.
- */
 class CredentialService
 {
     public function __construct(private NodeCrypto $node, private IssuerKeyStore $keys, private IssuerAuthorizer $auth) {}
 
-    /** $claims: student_reference, cgpa ("3.52"), programme_code, degree_category, issue_date (Y-m-d), idempotency_key */
     public function issue(User $actor, array $claims): Credential
     {
         $issuer = $this->auth->authorize($actor, 'issue');
 
         if (! empty($claims['idempotency_key']) && ($dup = Credential::where('idempotency_key', $claims['idempotency_key'])->first())) {
-            return $dup; // duplicate submit: never issue twice
+            return $dup;
         }
         $student = $this->student($claims['student_reference']);
         $credentialId = 'KUET-CRED-'.Str::upper(Str::random(12));
@@ -65,15 +59,14 @@ class CredentialService
         [$envelope, $commitment, $commitment2] = $this->build($issuer, $student, $credentialId, $new, $claims);
 
         return DB::connection('mongodb')->transaction(function () use ($cred, $old, $new, $issuer, $student, $claims, $commitment, $commitment2, $envelope, $actor) {
-            // Atomic compare-and-set on version + status prevents concurrent double-updates.
             $n = Credential::where('credential_id', $cred->credential_id)->where('current_version', $old)->where('credential_status', 'active')
-                ->update(['current_version' => $new, 'commitment' => $commitment, 'commitment_v2' => $commitment2, 'issuer_id' => $issuer->issuer_id, 'issuer_key_id' => $issuer->current_key_id, 'issue_date' => $claims['issue_date'], 'updated_at' => now()]);
+                ->update(['current_version' => $new, 'commitment' => $commitment, 'commitment_v2' => $commitment2, 'issuer_id' => $issuer->issuer_id, 'issuer_key_id' => $issuer->current_key_id, 'issue_date' => $claims['issue_date'], 'reissue_requested_at' => null, 'updated_at' => now()]);
             if ($n !== 1) {
                 throw ValidationException::withMessages(['credential' => 'Credential changed concurrently; reload and retry.']);
             }
             CredentialVersion::where('credential_id', $cred->credential_id)->where('version', $old)->update(['status' => 'superseded', 'superseded_at' => now()]);
             $this->recordVersion($cred->credential_id, $new, $commitment, $issuer, $claims['issue_date']);
-            CredentialDelivery::where('credential_id', $cred->credential_id)->whereNull('delivered_at')->delete(); // undelivered older package is obsolete
+            CredentialDelivery::where('credential_id', $cred->credential_id)->whereNull('delivered_at')->delete();
             $this->deliver($cred->credential_id, $new, $student, $envelope);
             AuditLogger::log('credential.updated', 'credential', $cred->credential_id, ['from' => $old, 'to' => $new], $actor);
             Notifier::send($student->user_id, 'credential_updated', 'Credential updated', 'A new version of '.$cred->credential_id.' was issued. Open your wallet to receive it.', route('student.wallet.index'));
@@ -102,6 +95,19 @@ class CredentialService
         });
     }
 
+    public function signingProblem(User $actor): ?string
+    {
+        $issuer = AuthorizedIssuer::where('user_id', (string) $actor->getKey())->first();
+
+        return $issuer && ! $this->keys->available($issuer->current_key_id) ? $this->missingKeyMessage($issuer) : null;
+    }
+
+    private function missingKeyMessage(AuthorizedIssuer $issuer): string
+    {
+        return "The signing key of issuer {$issuer->name} ({$issuer->issuer_id}) cannot be read on this server, so nothing can be signed. "
+            .'An administrator can fix this: Issuers, then "Rotate key" for this issuer. Credentials signed earlier stay valid.';
+    }
+
     private function student(string $ref): StudentReference
     {
         $s = StudentReference::where('student_reference', $ref)->where('account_status', 'active')->first();
@@ -115,19 +121,16 @@ class CredentialService
         return $s;
     }
 
-    /** @return array{0:array,1:string,2:string} sealed envelope, commitment, commitment_v2. The plaintext package never leaves this method. */
     private function build(AuthorizedIssuer $issuer, StudentReference $student, string $credentialId, int $version, array $c): array
     {
         return $this->buildMany($issuer, [[$student, $credentialId, $version, $c]])[0];
     }
 
-    /**
-     * Same as build() for many credentials: 3 Node processes total (commit, sign, seal) instead of 3 per credential.
-     * @param array<int,array{0:StudentReference,1:string,2:int,3:array}> $items student, credentialId, version, claims
-     * @return array<int,array{0:array,1:string,2:string}> sealed envelope, commitment, commitment_v2
-     */
     private function buildMany(AuthorizedIssuer $issuer, array $items): array
     {
+        if (! $this->keys->available($issuer->current_key_id)) {
+            throw ValidationException::withMessages(['credential' => $this->missingKeyMessage($issuer)]);
+        }
         $key = collect($issuer->keys)->firstWhere('key_id', $issuer->current_key_id);
         $rows = [];
         foreach ($items as [$student, $credentialId, $version, $c]) {
@@ -140,7 +143,6 @@ class CredentialService
         }
         $commitments = array_map(fn ($r) => $r['commitment'], $this->node->many(array_map(fn ($r) => ['op' => 'commit', 'fields' => array_map('strval', $r['fields'])], $rows)));
         $sigs = $this->keys->signMany($issuer->current_key_id, $commitments);
-        // v2 commitment for circuit "claimset": Poseidon(c8, institution_code, passing_year), signed separately. v1 stays untouched.
         $extra = array_map(fn ($r, $c8) => [$c8, (int) ($r['c']['institution_code'] ?? 1), (int) ($r['c']['passing_year'] ?? substr($r['c']['issue_date'], 0, 4))], $rows, $commitments);
         $commitments2 = array_map(fn ($r) => $r['commitment'], $this->node->many(array_map(fn ($f) => ['op' => 'commit', 'fields' => array_map('strval', $f)], $extra)));
         $sigs2 = $this->keys->signMany($issuer->current_key_id, $commitments2);
@@ -154,7 +156,6 @@ class CredentialService
                 'issue_date' => $c['issue_date'],
                 'issuer' => ['issuer_id' => $issuer->issuer_id, 'key_id' => $issuer->current_key_id, 'pub' => [$key['ax'], $key['ay']]],
                 'claims' => ['cgpa_x100' => $r['cgpa'], 'programme_code' => (int) $c['programme_code'], 'degree_category' => (int) $c['degree_category']],
-                // institution_code + passing_year are bound by commitment_v2 (signed), used by circuit "claimset"; name is display-only.
                 'profile' => ['name' => User::find($r['student']->user_id)?->name, 'institution_code' => $extra[$i][1], 'passing_year' => $extra[$i][2], 'committed' => true],
                 'salt' => $r['salt'], 'fields' => $r['fields'], 'commitment' => $commitments[$i], 'signature' => $sigs[$i],
                 'commitment_v2' => $commitments2[$i], 'signature_v2' => $sigs2[$i],
@@ -166,12 +167,6 @@ class CredentialService
         return array_map(fn ($i) => [$envelopes[$i], $commitments[$i], $commitments2[$i]], array_keys($rows));
     }
 
-    /**
-     * Bulk issue (1.3). Rows are pre-validated claims (incl. student_reference). Crypto runs first, then every credential
-     * plus the batch record is written in ONE transaction. Rows whose student became ineligible are reported, not fatal.
-     * @param array<int,array> $validRows keyed by source row number
-     * @param array<int,array{ref:string,errors:string[]}> $invalidRows keyed by source row number (rejected at preview)
-     */
     public function issueBatch(User $actor, array $validRows, array $invalidRows, string $batchId): IssuanceBatch
     {
         $issuer = $this->auth->authorize($actor, 'issue_batch');
@@ -210,7 +205,7 @@ class CredentialService
             $batch = IssuanceBatch::create([
                 'batch_id' => $batchId, 'issuer_id' => $issuer->issuer_id, 'issued_by' => (string) $actor->getKey(),
                 'issued_count' => count($meta), 'failed_count' => count($failed),
-                'batch_digest' => hash('sha256', implode('|', $commitments)), // sha256 over sorted commitments (no Merkle tree in this codebase)
+                'batch_digest' => hash('sha256', implode('|', $commitments)),
                 'errors' => collect($failed)->map(fn ($f, $row) => ['row' => $row, 'student_id' => $f['ref'], 'errors' => $f['errors']])->values()->all(),
             ]);
             AuditLogger::log('credential.batch_issued', 'issuance_batch', $batchId, ['issued' => count($meta), 'failed' => count($failed), 'issuer_id' => $issuer->issuer_id], $actor);

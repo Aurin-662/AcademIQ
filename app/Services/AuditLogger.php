@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\Auth;
 
 class AuditLogger
 {
-    /** Never pass secrets, credential contents, salts, proofs or witnesses in $meta. */
     public static function log(string $action, ?string $entityType = null, ?string $entityRef = null, array $meta = [], ?User $actor = null): AuditLog
     {
         $actor ??= Auth::user();

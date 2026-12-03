@@ -37,7 +37,6 @@ class ReportTest extends TestCase
         $this->referee = $this->makeUser('referee', ['email' => 'ref@example.test']);
     }
 
-    /** Runs the real gateway -> portal flow to completion. Academic proof outcome is set directly (proof path is covered in ProofTest). */
     private function completedRequest(array $scope = ['academic' => 1, 'police' => 1, 'reference' => 1], string $police = 'clear', string $ref = 'recommend', string $academic = 'TRUE'): VerificationRequest
     {
         $this->actingAs($this->employer)->post('/employer/requests', [
@@ -75,11 +74,10 @@ class ReportTest extends TestCase
         $bytes = Storage::disk('local')->get($r->report_file_reference);
         $this->assertStringStartsWith('%PDF', $bytes);
         $this->assertSame(hash('sha256', $bytes), $r->sha256);
-        $this->assertStringNotContainsString($r->report_id, $r->report_file_reference === '' ? 'x' : 'public/'); // not under a public path
+        $this->assertStringNotContainsString($r->report_id, $r->report_file_reference === '' ? 'x' : 'public/');
         $this->assertTrue(AuditLog::where('action', 'report.generated')->where('entity_reference', $r->report_id)->exists());
         $this->assertTrue(UserNotification::where('user_id', (string) $this->employer->getKey())->where('type', 'report_generated')->exists());
 
-        // idempotent
         $this->assertSame($r->report_id, app(ReportService::class)->generate($req->request_id)->report_id);
         $this->assertSame(1, VerificationReport::count());
     }
@@ -93,7 +91,7 @@ class ReportTest extends TestCase
 
     public function test_report_content_is_outcomes_only(): void
     {
-        $req = $this->completedRequest(['academic' => 1, 'police' => 1], 'adverse_record'); // reference declined by applicant
+        $req = $this->completedRequest(['academic' => 1, 'police' => 1], 'adverse_record');
         $data = app(ReportService::class)->collect($req);
         $html = view('reports.verification', $data + ['reportId' => 'RPT-X', 'generatedAt' => now(), 'authCode' => 'ABC'])->render();
 
@@ -103,11 +101,11 @@ class ReportTest extends TestCase
         $declined = collect($data['outcomes'])->firstWhere('check', 'Reference check');
         $this->assertSame('Not consented by applicant', $declined['result']);
 
-        $body = preg_replace('#<p class="note">.*?</p>#s', '', $html); // the disclaimer names what is excluded
+        $body = preg_replace('#<p class="note">.*?</p>#s', '', $html);
         foreach (['SECRET-REMARK-XYZ', 'CASE-SECRET-9', 'salt', 'signature', 'pi_a', 'commitment', 'witness', 'cgpa_x100'] as $forbidden) {
             $this->assertStringNotContainsStringIgnoringCase($forbidden, $body, $forbidden);
         }
-        $this->assertStringNotContainsString('Recommended', $html); // result of a declined check must never appear
+        $this->assertStringNotContainsString('Recommended', $html);
     }
 
     public function test_overall_status_rules(): void
@@ -147,10 +145,9 @@ class ReportTest extends TestCase
         $this->actingAs($this->referee)->get($url)->assertForbidden();
         $this->app['auth']->forgetGuards();
         $this->get($url)->assertRedirect('/login');
-        $this->assertCount(2, AuditLog::where('action', 'report.downloaded')->get()); // denied attempts are not downloads
+        $this->assertCount(2, AuditLog::where('action', 'report.downloaded')->get());
 
         $this->actingAs($this->employer)->get("/employer/requests/{$r->request_id}")->assertOk()->assertSee('Download PDF report')->assertSee('Access history');
-        // no guessable public file URL
         $this->assertFileDoesNotExist(public_path("reports/{$r->report_id}.pdf"));
         $this->assertFileDoesNotExist(public_path("storage/reports/{$r->report_id}.pdf"));
     }

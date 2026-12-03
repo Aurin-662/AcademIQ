@@ -2,11 +2,26 @@
 
 namespace App\Services\Verification;
 
-/** Plain-language descriptions shown on the consent screen and employer views. */
 class ClaimDescriber
 {
+    public const COMBINED = 100;
+
+    public static function isCombined(array $claim): bool
+    {
+        return (int) $claim['claim_type'] === self::COMBINED;
+    }
+
+    public static function statements(array $claim): array
+    {
+        return self::isCombined($claim) ? array_column($claim['criteria'], 'label') : [self::academic($claim)];
+    }
+
     public static function academic(array $claim): string
     {
+        if (self::isCombined($claim)) {
+            return 'All of these: '.implode('; ', array_column($claim['criteria'], 'label'));
+        }
+
         return match ((int) $claim['claim_type']) {
             1 => 'CGPA is at least '.number_format($claim['param'] / 100, 2),
             2 => 'Programme is '.(config('academiq.programmes')[$claim['param']] ?? 'unknown'),
@@ -16,8 +31,16 @@ class ClaimDescriber
         };
     }
 
-    public static function academicShared(): string
+    public static function academicShared(array $claim): string
     {
+        if (self::isCombined($claim)) {
+            $text = 'Whether each criterion is met, one by one. Your actual values, signature and other credential data are not shared.';
+
+            return in_array('cgpa', array_column($claim['criteria'], 'key'), true)
+                ? $text.' To check a CGPA level, the AcademiQ server sees which of the fixed levels from 2.00 to 4.00 you pass, and keeps only the results of the criteria.'
+                : $text;
+        }
+
         return 'Only whether this statement is true. Your actual CGPA, programme, degree, signature and other credential data are not shared.';
     }
 

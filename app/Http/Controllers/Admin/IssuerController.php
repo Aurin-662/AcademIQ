@@ -6,17 +6,23 @@ use App\Http\Controllers\Controller;
 use App\Models\AuthorizedIssuer;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Credentials\IssuerKeyStore;
 use App\Services\Credentials\IssuerService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class IssuerController extends Controller
 {
-    public function index()
+    public function index(IssuerKeyStore $keys)
     {
+        $issuers = AuthorizedIssuer::orderBy('created_at', 'desc')->get();
+        $authorized = $issuers->pluck('user_id')->all();
+
         return view('admin.issuers', [
-            'issuers' => AuthorizedIssuer::orderBy('created_at', 'desc')->get(),
-            'candidates' => User::whereIn('role', ['admin', 'issuer'])->where('is_active', true)->get(),
+            'issuers' => $issuers,
+            'unreadable' => $issuers->reject(fn ($i) => $keys->available($i->current_key_id))->pluck('issuer_id')->all(),
+            'candidates' => User::whereIn('role', ['admin', 'issuer'])->where('is_active', true)->get()
+                ->reject(fn (User $u) => in_array((string) $u->getKey(), $authorized, true))->values(),
         ]);
     }
 

@@ -10,7 +10,6 @@ use Illuminate\Http\Request;
 
 class ReportController extends Controller
 {
-    /** Only the employer that owns the request can download. The file lives on a private disk: no public URL exists. */
     public function download(Request $request, ReportService $svc, string $reportId)
     {
         $report = VerificationReport::where('report_id', $reportId)->where('employer_id', (string) $request->user()->getKey())->firstOrFail();

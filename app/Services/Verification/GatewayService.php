@@ -8,27 +8,23 @@ use App\Models\EmployerProfile;
 use App\Models\StudentProfile;
 use App\Models\StudentReference;
 use App\Models\User;
+use App\Models\VerificationKey;
 use App\Models\VerificationRequest;
 use App\Services\AuditLogger;
 use App\Services\Credentials\FieldEncoder;
 use App\Services\Notifier;
+use App\Services\ZKP\TokenService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/**
- * Verification Gateway: 3.1 receive, 3.2 identify, 3.3 request consent, 3.4 validate consent,
- * 3.5 route academic, 3.6 route background. 3.7 lives in RequestCollector.
- * Nothing academic or background proceeds before decide() passes the consent gate.
- */
 class GatewayService
 {
-    public const CONSENT_WINDOW_DAYS = 14;   // time the applicant has to decide
-    public const CONSENT_VALID_DAYS = 30;    // time an approval stays usable
+    public const CONSENT_WINDOW_DAYS = 14;
+    public const CONSENT_VALID_DAYS = 30;
     public const TASK_DUE_DAYS = 30;
     private const ROLE_FOR = ['police' => 'police_verifier', 'reference' => 'referee', 'employment' => 'previous_employer'];
 
-    /** 3.1 + 3.2. $in is the validated employer form (see Employer\RequestController). */
     public function receive(User $employer, array $in): VerificationRequest
     {
         $profile = EmployerProfile::where('user_id', (string) $employer->getKey())->first();
@@ -65,13 +61,11 @@ class GatewayService
             'consent_deadline' => now()->addDays(self::CONSENT_WINDOW_DAYS),
         ]);
         AuditLogger::log('request.created', 'verification_request', $id, ['checks' => $this->scopeOf($req)], $employer);
-        // 3.3: notify the applicant
         Notifier::send($student->user_id, 'consent_requested', 'Verification request from '.$profile->company_name, 'Review the requested checks and decide whether to consent.', route('student.requests.show', $id));
 
         return $req;
     }
 
-    /** 3.4 consent gate, then 3.5/3.6 routing. $approved: ['academic'=>bool,'police'=>bool,...] */
     public function decide(User $student, string $requestId, array $approved): VerificationRequest
     {
         $ref = StudentProfile::where('user_id', (string) $student->getKey())->value('student_reference');
@@ -90,7 +84,6 @@ class GatewayService
         $any = in_array(true, $approvedScope, true);
 
         return DB::connection('mongodb')->transaction(function () use ($req, $student, $requested, $approvedScope, $any) {
-            // Compare-and-set: exactly one decision per request.
             $next = $any ? 'in_progress' : 'rejected';
             $won = VerificationRequest::where('request_id', $req->request_id)->where('request_status', 'awaiting_consent')->update(['request_status' => $next]);
             if ($won !== 1) {
@@ -113,7 +106,6 @@ class GatewayService
         });
     }
 
-    /** 3.5 + 3.6, only for consented items. */
     private function route(VerificationRequest $req, User $student, array $scope): void
     {
         $checks = $req->requested_checks;
@@ -135,7 +127,6 @@ class GatewayService
         }
     }
 
-    /** Student withdraws consent: outstanding work stops; completed outcomes are kept. */
     public function revoke(User $student, string $requestId): VerificationRequest
     {
         $ref = StudentProfile::where('user_id', (string) $student->getKey())->value('student_reference');
@@ -158,7 +149,6 @@ class GatewayService
         });
     }
 
-    /** ['academic'=>true, 'police'=>true, ...] for everything requested. */
     public function scopeOf(VerificationRequest $req): array
     {
         $s = [];
@@ -179,8 +169,30 @@ class GatewayService
             'programme' => ['claim_type' => 2, 'param' => (int) $in['programme_code']],
             'degree' => ['claim_type' => 3, 'param' => (int) $in['degree_category']],
             'issuer' => ['claim_type' => 4, 'param' => 0],
+            'combined' => $this->combinedClaim($in),
             default => null,
         };
+    }
+
+    private function combinedClaim(array $in): array
+    {
+        $criteria = TokenVerifier::criteria([
+            'cgpa_min' => $in['combined_cgpa'] ?? '', 'year_from' => $in['combined_year_from'] ?? '', 'year_to' => $in['combined_year_to'] ?? '',
+            'institution' => $in['combined_institution'] ?? '', 'degree' => $in['combined_degree'] ?? '', 'department' => $in['combined_department'] ?? '',
+        ]);
+        if (! $criteria) {
+            throw ValidationException::withMessages(['academic_kind' => 'Choose at least one criterion.']);
+        }
+        foreach ($criteria as $c) {
+            if ($c['key'] === 'year' && $c['value'][0] > $c['value'][1]) {
+                throw ValidationException::withMessages(['combined_year_to' => 'The last year cannot be before the first year.']);
+            }
+        }
+        if (! VerificationKey::where('circuit_id', TokenService::CIRCUIT)->where('status', 'active')->exists()) {
+            throw ValidationException::withMessages(['academic_kind' => 'Requests with several criteria are not enabled yet (verification key not registered).']);
+        }
+
+        return ['claim_type' => ClaimDescriber::COMBINED, 'criteria' => $criteria];
     }
 
     private function details(string $type, array $in): array

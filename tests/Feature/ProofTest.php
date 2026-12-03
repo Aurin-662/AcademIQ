@@ -82,7 +82,6 @@ class ProofTest extends TestCase
         return $r;
     }
 
-    /** Stands in for the browser prover (same snarkjs call, same artifacts). */
     private function prove(array $pkg, string $requestId, int $claim = 1, int $param = 300): array
     {
         $f = $pkg['fields'];
@@ -129,7 +128,7 @@ class ProofTest extends TestCase
     public function test_altered_public_signals_are_rejected_or_false(): void
     {
         $p = $this->prove($this->pkg, 'REQ-1');
-        $p['publicSignals'][0] = '12345'; // commitment swapped
+        $p['publicSignals'][0] = '12345';
         $this->submit($p)->assertOk()->assertJson(['result' => 'FALSE']);
     }
 
@@ -142,7 +141,7 @@ class ProofTest extends TestCase
 
     public function test_superseded_credential_is_false(): void
     {
-        $p = $this->prove($this->pkg, 'REQ-1'); // proof over version 1
+        $p = $this->prove($this->pkg, 'REQ-1');
         app(CredentialService::class)->update($this->admin, $this->cred->credential_id, ['cgpa' => '3.90', 'programme_code' => 1, 'degree_category' => 1, 'issue_date' => '2026-07-01']);
         $this->submit($p)->assertOk()->assertJson(['result' => 'FALSE', 'category' => 'commitment_not_current']);
     }
@@ -150,15 +149,15 @@ class ProofTest extends TestCase
     public function test_request_id_mismatch_rejected_without_consuming_request(): void
     {
         $this->makeRequest('REQ-2');
-        $wrong = $this->prove($this->pkg, 'REQ-2'); // bound to another request
+        $wrong = $this->prove($this->pkg, 'REQ-2');
         $this->submit($wrong, 'REQ-1')->assertForbidden()->assertJson(['result' => 'REJECTED', 'category' => 'request_binding_mismatch']);
         $this->assertSame('pending', VerificationRequest::where('request_id', 'REQ-1')->first()->academic_state);
-        $this->submit($this->prove($this->pkg, 'REQ-1'))->assertOk()->assertJson(['result' => 'TRUE']); // still usable
+        $this->submit($this->prove($this->pkg, 'REQ-1'))->assertOk()->assertJson(['result' => 'TRUE']);
     }
 
     public function test_claim_mismatch_rejected(): void
     {
-        $this->submit($this->prove($this->pkg, 'REQ-1', 1, 200))->assertForbidden()->assertJson(['category' => 'request_binding_mismatch']); // weaker threshold than requested
+        $this->submit($this->prove($this->pkg, 'REQ-1', 1, 200))->assertForbidden()->assertJson(['category' => 'request_binding_mismatch']);
     }
 
     public function test_duplicate_submission_rejected(): void
@@ -166,7 +165,7 @@ class ProofTest extends TestCase
         $p = $this->prove($this->pkg, 'REQ-1');
         $this->submit($p)->assertOk();
         $this->submit($p)->assertForbidden()->assertJson(['result' => 'REJECTED']);
-        VerificationRequest::where('request_id', 'REQ-1')->update(['academic_state' => 'verifying']); // another submission in flight
+        VerificationRequest::where('request_id', 'REQ-1')->update(['academic_state' => 'verifying']);
         $this->submit($p)->assertForbidden()->assertJson(['result' => 'REJECTED']);
         $this->assertSame(1, ProofResult::count());
         $this->assertSame(1, ProofSubmission::count());

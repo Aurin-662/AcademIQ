@@ -14,7 +14,6 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
-/** 4.1 to 4.6: criteria once, many tokens, progress, filterable results, CSV/PDF export. */
 class BulkVerifyController extends Controller
 {
     private const FILTERS = ['all' => null, 'passed' => 'PASS', 'failed' => 'FAIL', 'not_proven' => 'NOT PROVEN', 'invalid' => 'INVALID', 'duplicate' => 'DUPLICATE'];
@@ -37,7 +36,6 @@ class BulkVerifyController extends Controller
             $this->listRows((string) $request->input('scanned')),
         );
         $batch = $svc->create($request->user(), $criteria, $rows);
-        // With a real queue worker the batch runs in the background; with the sync driver the progress page drives it in small steps.
         if ($batch->status !== 'done' && config('queue.default') !== 'sync') {
             ProcessVerificationBatch::dispatch($batch->batch_id);
         }
@@ -68,7 +66,6 @@ class BulkVerifyController extends Controller
         return response()->json($svc->progress($this->batch($request, $batchId)));
     }
 
-    /** Advances a batch by one small chunk. Used by the progress page when no queue worker is configured. */
     public function step(Request $request, BatchVerifier $svc, string $batchId)
     {
         return response()->json($svc->step($this->batch($request, $batchId)));
@@ -102,7 +99,6 @@ class BulkVerifyController extends Controller
             ->setPaper('a4', 'landscape')->download("academiq-batch-{$batchId}.pdf");
     }
 
-    /** CSV injection guard: spreadsheet apps execute cells starting with = + - @. */
     public function safe(mixed $v): string
     {
         $v = (string) $v;
@@ -115,7 +111,6 @@ class BulkVerifyController extends Controller
         return VerificationBatch::where('batch_id', $batchId)->where('verifier_id', (string) $request->user()->getKey())->firstOrFail();
     }
 
-    /** CSV/XLSX with a token_id column; candidate_name and cv_ref optional. */
     private function fileRows($file): array
     {
         $grid = app(BulkImport::class)->grid($file);
@@ -135,7 +130,6 @@ class BulkVerifyController extends Controller
         return $rows;
     }
 
-    /** One token per line, optionally "token, name, cv_ref". */
     private function listRows(string $text): array
     {
         $rows = [];

@@ -8,7 +8,6 @@ use App\Models\User;
 
 class CredentialPolicy
 {
-    /** A student may see only their own credential metadata. Issuers/admins manage via role routes. */
     public function view(User $user, Credential $credential): bool
     {
         if ($user->hasRole('admin', 'issuer')) {

@@ -1,4 +1,3 @@
-// Circuit "claimset" v1. Needs: sh zkp/build.sh claimset 1
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -35,11 +34,11 @@ function input(c, pubs = {}, extra = {}) {
 const prove = (i) => snarkjs.groth16.fullProve(i, WASM, ZKEY);
 
 test('flags: ladder, year range, equalities, no reveal', async () => {
-  const c = credential(); // cgpa 3.52, year 2025, KUET(1), BSc(1), CSE(1)
+  const c = credential();
   const { proof, publicSignals: s } = await prove(input(c, { sel_cgpa: 1, sel_year: 1, year_lo: 2024, year_hi: 2026, sel_inst: 1, inst_expected: 1, sel_deg: 1, deg_expected: 1, sel_prog: 1, prog_expected: 2 }));
   assert.equal(s.length, 27);
-  assert.deepEqual(s.slice(0, 7), ['1', '1', '1', '1', '1', '0', '0']); // 3.52: >=2.0 .. >=3.5, not 3.75/4.0
-  assert.deepEqual(s.slice(7, 12), ['1', '1', '1', '0', '0']); // year ok, inst ok, deg ok, prog mismatch, cgpa not revealed
+  assert.deepEqual(s.slice(0, 7), ['1', '1', '1', '1', '1', '0', '0']);
+  assert.deepEqual(s.slice(7, 12), ['1', '1', '1', '0', '0']);
   assert.equal(s[12], c.c10);
   assert.equal(s[15], '777');
   assert.equal(await snarkjs.groth16.verify(VKEY, s, proof), true);
@@ -50,8 +49,8 @@ test('unselected claims give zero flags and cannot carry parameters', async () =
   const { publicSignals: s } = await prove(input(c, { sel_inst: 1, inst_expected: 1 }));
   assert.deepEqual(s.slice(0, 8), ['0', '0', '0', '0', '0', '0', '0', '0']);
   assert.equal(s[8], '1');
-  await assert.rejects(prove(input(c, { year_lo: 2020 }))); // parameter without selection
-  await assert.rejects(prove(input(c, { rev_cgpa: 1 }))); // reveal without selection
+  await assert.rejects(prove(input(c, { year_lo: 2020 })));
+  await assert.rejects(prove(input(c, { rev_cgpa: 1 })));
 });
 
 test('reveal outputs the exact cgpa only when chosen', async () => {
@@ -69,7 +68,7 @@ test('year outside the range yields flag 0 (honest FAIL), still a valid proof', 
 test('wrong signer, tampered private value, bad selector bit are rejected', async () => {
   await assert.rejects(prove(input(credential({ signer: randomBytes(32) }), { sel_cgpa: 1 })));
   await assert.rejects(prove(input(credential(), { sel_cgpa: 1 }, { cgpa_x100: '400' })));
-  await assert.rejects(prove(input(credential(), { sel_cgpa: 1 }, { passing_year: '2000' }))); // year is bound by the signed commitment
+  await assert.rejects(prove(input(credential(), { sel_cgpa: 1 }, { passing_year: '2000' })));
   await assert.rejects(prove(input(credential(), { sel_cgpa: 2 })));
 });
 

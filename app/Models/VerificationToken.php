@@ -4,10 +4,6 @@ namespace App\Models;
 
 use MongoDB\Laravel\Eloquent\Model;
 
-/**
- * D2: a shareable claim-set proof. Holds the Groth16 proof + public signals (no private inputs, ever).
- * status: pending (prepared, awaiting proof) | verifying | failed | active | revoked. Expiry is derived from expires_at.
- */
 class VerificationToken extends Model
 {
     protected $connection = 'mongodb';
@@ -15,7 +11,6 @@ class VerificationToken extends Model
     protected $guarded = [];
     protected $casts = ['expires_at' => 'datetime', 'revoked_at' => 'datetime', 'consented_at' => 'datetime'];
 
-    /** One line per claim, no values. Used by the token page, the CV badge and reports. */
     public function summaryLines(): array
     {
         return collect($this->claims)->map(fn ($c) => match ($c['claim']) {

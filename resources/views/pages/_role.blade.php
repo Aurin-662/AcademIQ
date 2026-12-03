@@ -1,4 +1,3 @@
-{{-- Shared role guide body. Expects: $steps [[title, text]], $sees [string], $never [string], $notes [[title, text]], $cta [label, url]. --}}
 <section class="mx-auto max-w-6xl px-4 py-12 sm:px-6">
     <div class="grid gap-6 lg:grid-cols-3">
         <div class="space-y-4 lg:col-span-2">

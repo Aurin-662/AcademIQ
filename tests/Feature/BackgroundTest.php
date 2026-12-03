@@ -58,7 +58,7 @@ class BackgroundTest extends TestCase
 
     public function test_participants_see_only_their_own_tasks(): void
     {
-        $this->actingAs($this->police)->get('/external')->assertOk()->assertDontSee('Student'); // no tasks before consent
+        $this->actingAs($this->police)->get('/external')->assertOk()->assertDontSee('Student');
         $this->consent();
 
         $this->actingAs($this->police)->get('/external')->assertOk()->assertSee('Police verification')->assertDontSee('Reference check')->assertDontSee('Work experience');
@@ -90,7 +90,7 @@ class BackgroundTest extends TestCase
 
         $this->actingAs($this->police)->post('/external/tasks/'.$this->task('police')->getKey(), ['outcome' => 'clear', 'reference' => 'PCC-77'])->assertSessionHasNoErrors();
         $this->actingAs($this->referee)->post('/external/tasks/'.$this->task('reference')->getKey(), ['outcome' => 'recommend', 'remarks' => 'Private remark about the candidate'])->assertSessionHasNoErrors();
-        $this->assertSame('in_progress', $this->req->fresh()->request_status); // employment still open
+        $this->assertSame('in_progress', $this->req->fresh()->request_status);
         $this->actingAs($this->prev)->post('/external/tasks/'.$this->task('employment')->getKey(), ['outcome' => 'confirmed'])->assertSessionHasNoErrors();
 
         $this->assertSame('confirmed', $this->task('police')->status);
@@ -124,7 +124,7 @@ class BackgroundTest extends TestCase
     {
         $this->consent();
         $url = '/external/tasks/'.$this->task('police')->getKey();
-        $this->actingAs($this->police)->post($url, ['outcome' => 'recommend'])->assertSessionHasErrors('outcome'); // outcome from another check type
+        $this->actingAs($this->police)->post($url, ['outcome' => 'recommend'])->assertSessionHasErrors('outcome');
         $this->actingAs($this->police)->post($url, [])->assertSessionHasErrors('outcome');
         $this->assertSame('sent', $this->task('police')->status);
 

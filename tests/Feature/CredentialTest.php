@@ -33,7 +33,6 @@ class CredentialTest extends TestCase
         parent::tearDown();
     }
 
-    /** @return array{0:User,1:\OpenSSLAsymmetricKey} student with a real P-256 wallet key */
     private function student(string $ref = 'KUET-2001', string $email = 'student@example.test'): array
     {
         $u = $this->makeUser('student', ['email' => $email]);
@@ -72,13 +71,11 @@ class CredentialTest extends TestCase
         $this->assertSame(1, $c->current_version);
         $this->assertSame(1, CredentialVersion::count());
 
-        // D1 leaks nothing private.
         $raw = json_encode($c->getAttributes()).json_encode(CredentialVersion::first()->getAttributes());
         foreach (['salt', 'signature', 'cgpa', '"R8"'] as $needle) {
             $this->assertStringNotContainsString($needle, $raw);
         }
 
-        // Student can open the sealed package; commitment and issuer signature are valid.
         $pkg = $this->open(CredentialDelivery::first()->envelope, $priv);
         $node = app(NodeCrypto::class);
         $this->assertSame($c->commitment, $pkg['commitment']);
@@ -91,13 +88,10 @@ class CredentialTest extends TestCase
     public function test_unauthorized_issuers_and_roles_rejected(): void
     {
         $this->student();
-        // issuer-role user with no AuthorizedIssuer record
         $stray = $this->makeUser('issuer', ['email' => 'stray@example.test']);
         $this->actingAs($stray)->post('/admin/credentials', $this->claims())->assertForbidden();
-        // suspended issuer
         $this->issuer->update(['authorization_status' => 'suspended']);
         $this->actingAs($this->admin)->post('/admin/credentials', $this->claims())->assertForbidden();
-        // student role
         $this->actingAs($this->makeUser('student', ['email' => 'x@example.test']))->post('/admin/credentials', $this->claims())->assertForbidden();
         $this->assertSame(0, Credential::count());
         $this->assertTrue(AuditLog::where('action', 'issuer.authorization_rejected')->exists());
@@ -139,9 +133,9 @@ class CredentialTest extends TestCase
         $this->assertNotSame($v1, $c->commitment);
         $this->assertSame('superseded', CredentialVersion::where('version', 1)->first()->status);
         $this->assertSame('active', CredentialVersion::where('version', 2)->first()->status);
-        $this->assertSame($v1, CredentialVersion::where('version', 1)->first()->commitment); // history preserved
+        $this->assertSame($v1, CredentialVersion::where('version', 1)->first()->commitment);
 
-        $d = CredentialDelivery::all(); // undelivered v1 replaced by v2
+        $d = CredentialDelivery::all();
         $this->assertCount(1, $d);
         $pkg = $this->open($d->first()->envelope, $priv);
         $this->assertSame(2, $pkg['credential_version']);
@@ -180,7 +174,7 @@ class CredentialTest extends TestCase
         $delivery = $this->actingAs($alice)->getJson('/student/wallet/deliveries')->assertJsonCount(1)->json('0.id');
         $this->actingAs($bob)->postJson("/student/wallet/deliveries/$delivery/ack")->assertNotFound();
         $this->actingAs($alice)->postJson("/student/wallet/deliveries/$delivery/ack")->assertOk();
-        $this->assertSame(0, CredentialDelivery::count()); // ciphertext removed after receipt
+        $this->assertSame(0, CredentialDelivery::count());
     }
 
     public function test_wallet_key_registration(): void
@@ -195,7 +189,9 @@ class CredentialTest extends TestCase
         $this->actingAs($u)->postJson('/student/wallet/key', ['public_key_b64' => base64_encode('short')])->assertStatus(422);
         $this->actingAs($u)->postJson('/student/wallet/key', ['public_key_b64' => $pub])->assertOk();
         $this->actingAs($u)->postJson('/student/wallet/key', ['public_key_b64' => $pub])->assertStatus(409);
-        $this->actingAs($u)->postJson('/student/wallet/key', ['public_key_b64' => $pub, 'replace' => true])->assertOk();
+        $this->actingAs($u)->postJson('/student/wallet/key', ['public_key_b64' => $pub, 'replace' => true])->assertStatus(422);
+        $this->actingAs($u)->postJson('/student/wallet/key', ['public_key_b64' => $pub, 'replace' => true, 'password' => 'wrong-password'])->assertStatus(422);
+        $this->actingAs($u)->postJson('/student/wallet/key', ['public_key_b64' => $pub, 'replace' => true, 'password' => 'correct-horse-battery'])->assertOk();
     }
 
     public function test_issuer_key_rotation_and_listing(): void

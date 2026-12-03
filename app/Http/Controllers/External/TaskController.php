@@ -18,7 +18,6 @@ class TaskController extends Controller
 
     public function show(Request $request, BackgroundService $svc, string $id)
     {
-        // Scoped lookup: tasks assigned to someone else (or another check type) return 404.
         $task = $svc->tasksFor($request->user())->findOrFail($id);
 
         return view('external.task', ['task' => $task, 'outcomes' => array_keys(BackgroundService::OUTCOMES[$task->verification_type])]);

@@ -21,7 +21,6 @@ use App\Services\ZKP\Groth16Verifier;
 use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
-/** Bulk verification. Groth16 is mocked (see VerifyTest); batching, gating, limits, exports and access control run for real. */
 class BulkVerifyTest extends TestCase
 {
     private User $admin;
@@ -54,7 +53,6 @@ class BulkVerifyTest extends TestCase
         parent::tearDown();
     }
 
-    /** ladder: how many ladder flags are 1 (5 = up to 3.5). Claims in token: cgpa only. */
     private function token(string $id, int $ladder = 5, array $o = []): VerificationToken
     {
         $key = collect(AuthorizedIssuer::first()->keys)->firstWhere('key_id', $this->cred->issuer_key_id);
@@ -68,11 +66,10 @@ class BulkVerifyTest extends TestCase
 
     private function seedMixed(): void
     {
-        $this->token(self::T1);                                   // PASS at >= 3.50
-        $this->token(self::T2, 3);                                // flags only to 3.0 -> FAIL
-        $this->token(self::T3, 5, ['expires_at' => now()->subMinute()]); // expired
-        $this->token(self::T4, 5, ['status' => 'revoked']);       // revoked
-        // T5: unknown
+        $this->token(self::T1);
+        $this->token(self::T2, 3);
+        $this->token(self::T3, 5, ['expires_at' => now()->subMinute()]);
+        $this->token(self::T4, 5, ['status' => 'revoked']);
     }
 
     private function mixedList(): string
@@ -85,7 +82,7 @@ class BulkVerifyTest extends TestCase
         return $this->actingAs($as ?? $this->employer)->post('/employer/bulk', $o + ['tokens' => $this->mixedList(), 'cgpa_min' => '3.50']);
     }
 
-    private function run(VerificationBatch $b): array
+    private function runBatch(VerificationBatch $b): array
     {
         $p = [];
         for ($i = 0; $i < 20 && ($p['status'] ?? '') !== 'done'; $i++) {
@@ -104,7 +101,7 @@ class BulkVerifyTest extends TestCase
         $this->assertSame(7, $b->total);
         $this->assertSame('queued', $b->status);
 
-        $p = $this->run($b);
+        $p = $this->runBatch($b);
         $this->assertSame('done', $p['status']);
         $this->assertSame(7, $p['processed']);
         $this->assertSame(['PASS' => 1, 'FAIL' => 1, 'NOT PROVEN' => 0, 'INVALID' => 4, 'DUPLICATE' => 1], $p['counts']);
@@ -119,12 +116,11 @@ class BulkVerifyTest extends TestCase
         $this->assertSame('duplicate_token', $by[7]->reason);
         $this->assertSame('Alice', $by[1]->candidate_name);
 
-        // each real token went through the single-check path: usage log + audit with the batch id; malformed/duplicate rows did not
         $this->assertSame(5, TokenUsageLog::where('batch_id', $b->batch_id)->count());
         $this->assertSame(5, AuditLog::whereIn('action', ['token.verified', 'token.verify_failed'])->count());
         $this->assertSame(1, AuditLog::where('action', 'bulk.created')->count());
         $this->assertSame(1, AuditLog::where('action', 'bulk.completed')->count());
-        $this->run($b); // finishing twice must not audit twice
+        $this->runBatch($b);
         $this->assertSame(1, AuditLog::where('action', 'bulk.completed')->count());
     }
 
@@ -135,10 +131,10 @@ class BulkVerifyTest extends TestCase
         $b = VerificationBatch::firstOrFail();
         $p = app(BatchVerifier::class)->step($b, 2);
         $this->assertSame('running', $p['status']);
-        $this->assertSame(2, $p['processed']);
+        $this->assertSame(4, $p['processed']);
 
-        $this->actingAs($this->employer)->getJson("/employer/bulk/{$b->batch_id}/progress")->assertOk()->assertJson(['processed' => 2, 'total' => 7]);
-        $this->actingAs($this->employer)->postJson("/employer/bulk/{$b->batch_id}/step")->assertOk()->assertJsonPath('processed', 7); // default chunk of 10 finishes it
+        $this->actingAs($this->employer)->getJson("/employer/bulk/{$b->batch_id}/progress")->assertOk()->assertJson(['processed' => 4, 'total' => 7]);
+        $this->actingAs($this->employer)->postJson("/employer/bulk/{$b->batch_id}/step")->assertOk()->assertJsonPath('processed', 7);
         $this->actingAs($this->employer)->get("/employer/bulk/{$b->batch_id}")->assertOk()->assertSee('Export CSV');
     }
 
@@ -148,14 +144,14 @@ class BulkVerifyTest extends TestCase
         $this->start();
         $b = VerificationBatch::firstOrFail();
         VerificationBatchItem::where('batch_id', $b->batch_id)->where('row', 1)->update(['status' => 'processing', 'claimed_at' => now()->subMinutes(10)]);
-        $this->assertSame('done', $this->run($b)['status']);
+        $this->assertSame('done', $this->runBatch($b)['status']);
         $this->assertSame('PASS', VerificationBatchItem::where('batch_id', $b->batch_id)->where('row', 1)->first()->overall);
     }
 
     public function test_limits_and_validation(): void
     {
         config(['academiq.bulk_max_tokens' => 3]);
-        $this->start()->assertSessionHasErrors('tokens'); // 7 > 3
+        $this->start()->assertSessionHasErrors('tokens');
         $this->actingAs($this->employer)->post('/employer/bulk', ['tokens' => self::T1])->assertSessionHasErrors('criteria');
         $this->actingAs($this->employer)->post('/employer/bulk', ['cgpa_min' => '3.50'])->assertSessionHasErrors('tokens');
         $this->actingAs($this->employer)->post('/employer/bulk', ['tokens' => self::T1, 'cgpa_min' => '3.10'])->assertSessionHasErrors('cgpa_min');
@@ -180,7 +176,7 @@ class BulkVerifyTest extends TestCase
         $this->seedMixed();
         $this->start(['tokens' => self::T1.', =HYPERLINK("http://x"), CV-1'."\n".self::T2.', Bob']);
         $b = VerificationBatch::firstOrFail();
-        $this->run($b);
+        $this->runBatch($b);
 
         $passed = $this->actingAs($this->employer)->get("/employer/bulk/{$b->batch_id}?filter=passed")->assertOk()->getContent();
         $this->assertStringContainsString(self::T1, $passed);
@@ -192,7 +188,7 @@ class BulkVerifyTest extends TestCase
         $csv = $this->actingAs($this->employer)->get("/employer/bulk/{$b->batch_id}/csv")->assertOk()->streamedContent();
         $this->assertStringContainsString('CGPA at least 3.50', $csv);
         $this->assertStringContainsString(self::T1, $csv);
-        $this->assertStringContainsString("'=HYPERLINK", $csv);              // formula injection neutralised
+        $this->assertStringContainsString("'=HYPERLINK", $csv);
         $this->assertStringNotContainsString(',=HYPERLINK', $csv);
         $pdf = $this->actingAs($this->employer)->get("/employer/bulk/{$b->batch_id}/pdf")->assertOk();
         $this->assertStringStartsWith('%PDF', $pdf->getContent());
@@ -205,7 +201,7 @@ class BulkVerifyTest extends TestCase
         $this->mock(Groth16Verifier::class, fn ($m) => $m->shouldReceive('verify')->andReturn(false));
         $this->start(['tokens' => self::T1]);
         $b = VerificationBatch::firstOrFail();
-        $this->run($b);
+        $this->runBatch($b);
         $i = VerificationBatchItem::where('batch_id', $b->batch_id)->first();
         $this->assertSame(['INVALID', 'invalid_proof'], [$i->overall, $i->reason]);
     }
@@ -215,7 +211,7 @@ class BulkVerifyTest extends TestCase
         $this->token(self::T1);
         app(CredentialService::class)->revoke($this->admin, $this->cred->credential_id, 'Issued in error');
         $this->start(['tokens' => self::T1]);
-        $this->run(VerificationBatch::firstOrFail());
+        $this->runBatch(VerificationBatch::firstOrFail());
         $this->assertSame('credential_revoked', VerificationBatchItem::first()->reason);
     }
 

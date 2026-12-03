@@ -2,16 +2,15 @@
 
 namespace App\Services\Credentials;
 
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 use RuntimeException;
 
-/** Private issuer keys: encrypted with APP_KEY, stored on disk outside MongoDB, never sent to browsers. */
 class IssuerKeyStore
 {
     public function __construct(private NodeCrypto $node) {}
 
-    /** @return array{key_id:string, pub:array{0:string,1:string}} */
     public function generate(): array
     {
         $k = $this->node->call(['op' => 'keygen']);
@@ -31,12 +30,20 @@ class IssuerKeyStore
         return $this->node->call(['op' => 'sign', 'priv_hex' => $this->priv($keyId), 'msg' => $commitment]);
     }
 
-    /** @param string[] $commitments @return array[] signatures in order */
     public function signMany(string $keyId, array $commitments): array
     {
         $priv = $this->priv($keyId);
 
         return $this->node->many(array_map(fn ($m) => ['op' => 'sign', 'priv_hex' => $priv, 'msg' => $m], $commitments));
+    }
+
+    public function available(string $keyId): bool
+    {
+        try {
+            return $this->priv($keyId) !== '';
+        } catch (RuntimeException) {
+            return false;
+        }
     }
 
     private function priv(string $keyId): string
@@ -46,7 +53,11 @@ class IssuerKeyStore
             throw new RuntimeException('Issuer signing key unavailable.');
         }
 
-        return Crypt::decryptString(file_get_contents($f));
+        try {
+            return Crypt::decryptString(file_get_contents($f));
+        } catch (DecryptException $e) {
+            throw new RuntimeException('Issuer signing key unavailable.', previous: $e);
+        }
     }
 
     private function file(string $keyId): string

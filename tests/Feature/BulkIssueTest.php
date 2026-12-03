@@ -64,15 +64,15 @@ class BulkIssueTest extends TestCase
         $this->student('B1');
         $this->student('B2', false);
         $res = $this->preview($this->csv([
-            ['B1', 'Student B1', 'KUET', 'BSc', 'CSE', '3.52', '2025'],   // ok
-            ['B1', 'Student B1', 'KUET', 'BSc', 'CSE', '3.52', '2025'],   // duplicate
-            ['B2', 'x', 'KUET', 'BSc', 'CSE', '3.00', '2025'],            // no wallet
-            ['NOPE', 'x', 'KUET', 'BSc', 'CSE', '3.00', '2025'],          // unknown student
-            ['B1X', 'x', 'KUET', 'BSc', 'CSE', '4.50', '2025'],           // bad cgpa
-            ['B1Y', 'x', 'KUET', 'BSc', 'CSE', '3.123', '2025'],          // 3 decimals
-            ['B1Z', 'x', 'Oxford', 'BSc', 'CSE', '3.0', '2025'],          // unknown institution
-            ['B1W', 'x', 'KUET', 'BSc', 'CSE', '3.0', '1800'],            // bad year
-            ['B1V', 'x', 'KUET', 'BSc', 'CSE', '', '2025'],               // missing cgpa
+            ['B1', 'Student B1', 'KUET', 'BSc', 'CSE', '3.52', '2025'],
+            ['B1', 'Student B1', 'KUET', 'BSc', 'CSE', '3.52', '2025'],
+            ['B2', 'x', 'KUET', 'BSc', 'CSE', '3.00', '2025'],
+            ['NOPE', 'x', 'KUET', 'BSc', 'CSE', '3.00', '2025'],
+            ['B1X', 'x', 'KUET', 'BSc', 'CSE', '4.50', '2025'],
+            ['B1Y', 'x', 'KUET', 'BSc', 'CSE', '3.123', '2025'],
+            ['B1Z', 'x', 'Oxford', 'BSc', 'CSE', '3.0', '2025'],
+            ['B1W', 'x', 'KUET', 'BSc', 'CSE', '3.0', '1800'],
+            ['B1V', 'x', 'KUET', 'BSc', 'CSE', '', '2025'],
         ]))->assertOk();
         $p = $res->viewData('preview');
         $this->assertSame(1, $res->viewData('validCount'));
@@ -109,9 +109,8 @@ class BulkIssueTest extends TestCase
         $this->assertSame(64, strlen($batch->batch_digest));
         $this->assertSame(2, AuditLog::where('action', 'credential.issued')->count());
         $this->assertSame(1, AuditLog::where('action', 'credential.batch_issued')->count());
-        $this->assertStringNotContainsString('3.52', json_encode($batch->toArray())); // no claim values stored in the batch record
+        $this->assertStringNotContainsString('3.52', json_encode($batch->toArray()));
 
-        // double submit: staged import already consumed
         $this->actingAs($this->admin)->post('/admin/import/commit', ['import_id' => $id])->assertSessionHasErrors('file');
         $this->assertSame(2, Credential::count());
 
